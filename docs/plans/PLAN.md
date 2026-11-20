@@ -48,6 +48,11 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] PS5 controller (2026-11-20, branch `claude/gamepad`, `docs/gamepad.md`) **(verify)**: pair a DualSense in Settings > Connection >
+      Bluetooth, press a button, then check: the cross pad and the left stick move (one step per press, a held direction repeats), Cross is
+      OK (held: re-order mode), Circle is Back, L1/R1 switch the Films & series tabs, and Options opens and closes Control Center. Nothing
+      must happen twice. Then read `grep gamepad /var/lib/homehook/lumen.log`: the `mapping=standard` line, and which buttons webOS sends
+      by itself. Also try the pad in the Jellyfin app, where only webOS drives it. Unit-tested with a fake `navigator.getGamepads`; never run with a real pad.
 - [ ] Subtitles while they are taken out of a big file (2026-11-15, branch `claude/subs-live-tv` for the TV, `claude/subs-live` on `main`; Ciné Pierro's roadmap has the steps) **(verify)**: the first time a subtitle of a
       big file is asked for, the server's Jellyfin reads the whole file before it answers (minutes). With a plugin that has the
       `subtitles()` hook (Ciné Pierro, feature `subs-live`), the player shows the cues already out, asks again every 15 s, and shows

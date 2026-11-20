@@ -727,6 +727,29 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 		return true;
 	}, [asking, choosing, rating, form, choice, typing, zone, tab, tabs, hero, buttons, button, buttonIds.join(), list.length, shelf, r, c, onClose, place, view, inSearch, both, kind]);
 	useKeys(handleKey, active);
+	// Page Up and Page Down (a pad's L1 and R1, lib/gamepad.ts) switch the tabs, or a page's All, Films and Series, from anywhere on the screen
+	const pageKey = useRef<(dir: 1 | -1) => void>(() => undefined);
+	pageKey.current = (dir) => {
+		if (asking || choosing || rating || form || choice || typing) return;
+		if (place) {
+			if (!both) return;
+			const next = KINDS[clamp(KINDS.map((k) => k.id).indexOf(kind) + dir, 0, KINDS.length - 1)].id;
+			if (next !== kind) setKinds((all) => ({...all, [place.key]: next}));
+			return;
+		}
+		const next = tabs[clamp(tabs.indexOf(tab) + dir, 0, tabs.length - 1)];
+		if (next !== tab) { setTab(next); setHero(null); }
+	};
+	useEffect(() => {
+		if (!active) return undefined;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.keyCode !== 33 && e.keyCode !== 34) return;
+			e.preventDefault();
+			pageKey.current(e.keyCode === 34 ? 1 : -1);
+		};
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
+	}, [active]);
 
 	useOkPress({onPress: () => {
 		if (asking || choosing || rating || form || choice || typing) return;

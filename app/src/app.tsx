@@ -50,7 +50,8 @@ import {channelColor, channelLogo, nowNextAt, rowChannels, type Channel} from '.
 import {homeSetup, installTvScripts, openChannel, privacy, reboot, runningApps, uninstallApp, type HomeAction, type PrivacyAction} from './lib/root';
 import {appDir, nativeWhy, powerOnPending, powerOnWhy, readTvState, scriptsReady, type TvState} from './lib/tvsetup';
 import {APP_ID} from './config/constants';
-import {bootMark, navMark} from './lib/log';
+import {bootMark, logError, navMark} from './lib/log';
+import {startGamepadOnWindow} from './lib/gamepad';
 import {LANGS, setClockMode, setLang, t as tr} from './lib/i18n';
 import {seasonSource, useMedia} from './hooks/useMedia';
 import {cleanUrl, droppedByServer, imageUrl, item, quickConnectCheck, quickConnectStart, saveServer as saveJellyfin, signIn, signOut} from './lib/jellyfin';
@@ -328,6 +329,9 @@ export function App () {
 	pluginToast.current = showToast;
 	// the plugins the build has (plugins/index.ts): started once; Settings > Plugins follows them
 	const pluginsNow = usePlugins();
+
+	// a game controller (PS5 DualSense…) = the remote's keys, and Options opens or closes Control Center (lib/gamepad.ts, docs/gamepad.md)
+	useEffect(() => startGamepadOnWindow(() => setControls((open) => !open), (line) => logError('gamepad', line)), []);
 
 	// Magic Remote scroll wheel = Up/Down (rows on the home screen, lists and grids elsewhere)
 	useEffect(() => {
