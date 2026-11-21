@@ -48,11 +48,6 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
-- [ ] PS5 controller (2026-11-20, branch `claude/gamepad`, `docs/gamepad.md`) **(verify)**: pair a DualSense in Settings > Connection >
-      Bluetooth, press a button, then check: the cross pad and the left stick move (one step per press, a held direction repeats), Cross is
-      OK (held: re-order mode), Circle is Back, L1/R1 switch the Films & series tabs, and Options opens and closes Control Center. Nothing
-      must happen twice. Then read `grep gamepad /var/lib/homehook/lumen.log`: the `mapping=standard` line, and which buttons webOS sends
-      by itself. Also try the pad in the Jellyfin app, where only webOS drives it. Unit-tested with a fake `navigator.getGamepads`; never run with a real pad.
 - [ ] Subtitles while they are taken out of a big file (2026-11-15, branch `claude/subs-live-tv` for the TV, `claude/subs-live` on `main`; Ciné Pierro's roadmap has the steps) **(verify)**: the first time a subtitle of a
       big file is asked for, the server's Jellyfin reads the whole file before it answers (minutes). With a plugin that has the
       `subtitles()` hook (Ciné Pierro, feature `subs-live`), the player shows the cues already out, asks again every 15 s, and shows
@@ -404,6 +399,9 @@ In rough order of value:
 - Same day: Profiles, and a kids mode with a PIN and allowed hours.
 - Native (GPU) version of Lumen. Reference: PlxNative (Rust, SDL2, OpenGL ES, webosbrew native NDK; GPL-3.0-or-later, so read for approach
   only). If picked up again, start with a native Immich screensaver as a pilot rather than the whole launcher.
+- PS5 controller (2026-11-21, branch `claude/gamepad`, `docs/gamepad.md`): built and unit-tested, never tried. Set aside by the owner before
+  pairing: a DualSense remembers one console or TV at a time, so pairing it with the TV means plugging it into the PS5 by USB to go back.
+  Pick it up again with a pad kept for the TV (a second DualSense, or an 8BitDo pad).
 - `content-visibility: auto` on off-screen rows: the lower rows are kept painted at opacity 0 on purpose, so showing them is a fade, not a
   first paint. Revisit only with a trace.
 
