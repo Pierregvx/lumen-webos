@@ -48,6 +48,13 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] The picture of the moment a jump aims at (2026-11-28, branch `claude/seek-pictures-tv`, on top of `claude/subs-live-tv`) **(verify)**:
+      Left/Right (10 s, held 30 s) and the remote's ⏩/⏪ show, over the progress line at the place aimed at, Jellyfin's trickplay picture
+      of that moment (`app/src/lib/trickplay.ts`: the sheet `/Videos/{id}/Trickplay/320/{n}.jpg` as a background, moved with
+      `background-position`; 400 × 240 on the bar). A title with no pictures yet shows the time alone, as before. Seen against a fake
+      numbered sheet in Chromium (the right tile, kept inside the screen at the ends); `npm --prefix app test` covers the tile maths. Check
+      on the TV: the picture comes within a press or two (one sheet, about 1 MB, covers 16 minutes), nothing stutters while jumping, and
+      a long film jumped from end to end does not make the TV's browser short of memory (one sheet is about 25 MB decoded).
 - [ ] Subtitles while they are taken out of a big file (2026-11-15, branch `claude/subs-live-tv` for the TV, `claude/subs-live` on `main`; Ciné Pierro's roadmap has the steps) **(verify)**: the first time a subtitle of a
       big file is asked for, the server's Jellyfin reads the whole file before it answers (minutes). With a plugin that has the
       `subtitles()` hook (Ciné Pierro, feature `subs-live`), the player shows the cues already out, asks again every 15 s, and shows

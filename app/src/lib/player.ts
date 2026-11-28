@@ -4,6 +4,7 @@
 import {loggedFetch} from './log';
 import {type JellyfinServer, type MediaItem} from './jellyfin';
 import {copyOf} from './prepared';
+import {pickTrickplay, type Trickplay} from './trickplay';
 
 export interface AudioTrack { index: number; lang?: string; title?: string }
 export interface SubTrack { index: number; lang?: string; title?: string; isDefault: boolean; vttUrl: string }
@@ -28,6 +29,7 @@ export interface Stream {
 }
 
 const TIMEOUT_MS = 8000;
+
 
 function auth (s: JellyfinServer): string {
 	return `MediaBrowser Client="Lumen", Device="LG TV", DeviceId="${s.deviceId}", Version="2.0", Token="${s.token}"`;
@@ -124,3 +126,9 @@ function mirror (s: JellyfinServer, st: Stream, positionTicks: number, ending: b
 export function reportStart (s: JellyfinServer, st: Stream, positionTicks: number): Promise<void> { return report(s, '/Sessions/Playing', st, positionTicks, false); }
 export function reportProgress (s: JellyfinServer, st: Stream, positionTicks: number, paused: boolean): Promise<void> { return Promise.all([report(s, '/Sessions/Playing/Progress', st, positionTicks, paused), mirror(s, st, positionTicks, false)]).then(() => undefined); }
 export function reportStopped (s: JellyfinServer, st: Stream, positionTicks: number): Promise<void> { return Promise.all([report(s, '/Sessions/Playing/Stopped', st, positionTicks, false), mirror(s, st, positionTicks, true)]).then(() => undefined); }
+
+/** The playing item's trickplay pictures (lib/trickplay.ts), or null: none made yet, or Jellyfin not answering. Never in the way of a play. */
+export function trickplayOf (s: JellyfinServer, st: Stream): Promise<Trickplay | null> {
+	return call<{Trickplay?: unknown}>(s, `/Items/${st.itemId}?userId=${s.userId}&Fields=Trickplay`)
+		.then((it) => pickTrickplay(it && it.Trickplay, st.mediaSourceId), () => null);
+}
