@@ -175,6 +175,7 @@
 	/* ---------- shapes: anything with a set height is a capsule; an outer shape's radius is the inner radius plus the gap ---------- */
 	--radius-capsule: 999px;
 	--radius-card: 30px;
+	--radius-thumb: 14px;
 
 	/* ---------- motion: animate only transform and opacity ---------- */
 	--ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);

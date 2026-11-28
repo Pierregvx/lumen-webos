@@ -13,7 +13,8 @@ import {useOkPress} from '../hooks/useOkPress';
 import {useRealPointer} from '../hooks/useRealPointer';
 import {releaseVideo, setVideoPaused} from '../lib/wallpaperVideo';
 import {imageUrl} from '../lib/jellyfin';
-import {episodeAfter, openStream, reportProgress, reportStart, reportStopped, type Stream, type SubTrack} from '../lib/player';
+import {episodeAfter, openStream, reportProgress, reportStart, reportStopped, trickplayOf, type Stream, type SubTrack} from '../lib/player';
+import {sheetUrl, tileAt, tileStyle, type Trickplay} from '../lib/trickplay';
 import {countdownStart, cueAt, parseVtt, pickSubtitle, savedSubtitle, saveSubtitle, saveSubOffset, STILL_THERE_AFTER, subOffset, type Cue} from '../lib/playerLogic';
 import {loggedFetch} from '../lib/log';
 import {episodesOf, nextEpisode, type JellyfinServer, type MediaItem} from '../lib/jellyfin';
@@ -35,6 +36,8 @@ const JUMP_S = 10;
 const HELD_JUMP_S = 30;
 /** jumps are added up and applied this long after the last press */
 const JUMP_AFTER_MS = 400;
+/** the picture over the bar while jumping, this many times Jellyfin's 320 px */
+const THUMB_SCALE = 1.25;
 const REPORT_EVERY_MS = 10000;
 /** nothing playing this long after the stream was set: Jellyfin's app takes over */
 const START_LIMIT_MS = 10000;
@@ -85,6 +88,8 @@ export function Player ({server, item, active, onClose, onFallback, onToast}: Pr
 	const [overBar, setOverBar] = useState(false);
 	const [button, setButton] = useState(0);
 	const [jump, setJump] = useState(0);
+	/** Jellyfin's pictures of the title (lib/trickplay.ts), shown over the bar while a jump is pending; null: the time alone */
+	const [trick, setTrick] = useState<Trickplay | null>(null);
 	const [menu, setMenu] = useState<number | null>(null);
 	/** the episode list, while it is open */
 	const [picker, setPicker] = useState<Picker | null>(null);
@@ -114,6 +119,7 @@ export function Player ({server, item, active, onClose, onFallback, onToast}: Pr
 		setTime(0);
 		setDuration(0);
 		setLine('');
+		setTrick(null);
 		const target = current.type === 'Series' ? nextEpisode(server, current.id) : Promise.resolve(current);
 		target.then((it) => {
 			if (!it) throw new Error('Nothing to play');
@@ -315,6 +321,18 @@ export function Player ({server, item, active, onClose, onFallback, onToast}: Pr
 		fn();
 	};
 	const click = (fn: () => void) => (e: Event) => { e.stopPropagation(); wake(); once(fn); };
+
+	// ----- the pictures for jumps: asked for once the stream is known; the sheet of where it starts is fetched ahead -----
+	useEffect(() => {
+		if (!stream) return undefined;
+		let live = true;
+		trickplayOf(server, stream).then((t) => {
+			if (!live || !t) return;
+			setTrick(t);
+			new Image().src = sheetUrl(server, stream.itemId, stream.mediaSourceId, t, tileAt(t, stream.startTicks / 1e7).sheet);
+		});
+		return () => { live = false; };
+	}, [stream]);
 
 	// ----- jumps: added up, applied a moment after the last press, kept inside the video -----
 	useEffect(() => {
@@ -525,6 +543,12 @@ export function Player ({server, item, active, onClose, onFallback, onToast}: Pr
 				{now && <div class="player__title">{now.title}</div>}
 				{now && (now.subtitle || now.year) && <div class="player__sub">{now.subtitle || now.year}</div>}
 				<div class="player__seek" onMouseEnter={() => { overSeek.current = true; }} onMouseLeave={() => { overSeek.current = false; }} onClick={(e) => { e.stopPropagation(); wake(); once(() => seekTo(e)); }}>
+					{jump !== 0 && trick && stream && duration > 0 && (() => {
+						const tile = tileAt(trick, shown);
+						const st = tileStyle(trick, tile, sheetUrl(server, stream.itemId, stream.mediaSourceId, trick, tile.sheet), THUMB_SCALE);
+						const half = Math.round((trick.width * THUMB_SCALE) / 2);
+						return <div class="player__thumb" style={{...st, left: `min(max(${half}px, ${(shown / duration) * 100}%), calc(100% - ${half}px))`}} />;
+					})()}
 					<div class="player__track"><span style={{transform: `scaleX(${duration ? shown / duration : 0})`}} /></div>
 				</div>
 				<div class="player__times"><span>{clock(shown)}</span><span>−{clock(duration - shown)}</span></div>
