@@ -48,6 +48,11 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] Lumen Native's Films & series tile (2026-11-29, branch `native/films-tile`) **(verify)**: the tile (`native/lumen/src/films.rs`, id
+      `lumen:media`, the web Lumen's own, so it keeps its place in `appIds`) shows only while `com.samrenfrew.lumen` is installed and opens
+      it with `{"view":"films","from":"com.samrenfrew.lumen.native"}`. The web Lumen opens on Films & series, cold or already running, and
+      Back from Films & series's top level relaunches the native home. Seen in a host shot; `cargo test` covers the payload. Check on the TV:
+      the web Lumen comes up on Films & series with no home screen first, and Back lands on the native home, not the web one.
 - [ ] The picture of the moment a jump aims at (2026-11-28, branch `claude/seek-pictures-tv`, on top of `claude/subs-live-tv`) **(verify)**:
       Left/Right (10 s, held 30 s) and the remote's ⏩/⏪ show, over the progress line at the place aimed at, Jellyfin's trickplay picture
       of that moment (`app/src/lib/trickplay.ts`: the sheet `/Videos/{id}/Trickplay/320/{n}.jpg` as a background, moved with
