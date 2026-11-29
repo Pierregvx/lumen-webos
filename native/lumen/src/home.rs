@@ -691,7 +691,7 @@ impl Home {
             return None;
         }
         let shown = &self.live.get(self.live_at)?.shown;
-        if shown.id == GUIDE_TILE {
+        if shown.id == GUIDE_TILE || crate::iptv_row::is_iptv(&shown.id) {
             return None;
         }
         let offset = live_offset(self.live_at, self.live.len(), self.live_slot);

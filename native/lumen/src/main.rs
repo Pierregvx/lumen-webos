@@ -19,6 +19,7 @@ mod lab;
 mod live;
 mod livetv;
 mod inputs;
+mod iptv_row;
 mod look;
 mod picker;
 mod preview;
@@ -109,6 +110,7 @@ pub struct App {
     alone: bool,
     guide: Option<guide::Guide>,
     live: live::Live,
+    iptv: iptv_row::Row,
     over_live_tv: bool,
     side: Option<side_apps::Side>,
     quit_at: Option<u32>,
@@ -248,6 +250,7 @@ impl App {
         self.show_apps();
         self.tick_clock();
         self.show_live();
+        self.load_iptv_row();
         self.load_resume();
     }
 
@@ -399,6 +402,7 @@ impl App {
         self.read_open_apps();
         home_assistant::refresh();
         self.read_resume();
+        self.read_iptv_row();
     }
 
     fn read_open_apps(&self) {
@@ -491,7 +495,9 @@ impl App {
             Action::Open(id) if id == films::TILE => films::open(),
             Action::Open(id) if id == apps::INPUTS_TILE => self.open_panel(control_center::Kind::Inputs(self.settings.source_ids.clone())),
             Action::Open(id) => self.open(id),
+            Action::Guide if iptv_row::guide_on_web(self.live.channels.len()) => self.open_web_guide(),
             Action::Guide => self.open_guide(self.settings.guide_full),
+            Action::Channel(id) if iptv_row::is_iptv(&id) => self.watch_iptv(id),
             Action::Channel(id) => self.watch(id),
             Action::Resume(id) => self.play_resume(id),
             Action::Top("controls") => self.open_panel(control_center::Kind::Controls),
@@ -1017,6 +1023,7 @@ impl App {
                 self.redraw = true;
             }
             Some("ambient") => self.open_saver(),
+            Some("guide") if !self.over_live_tv && iptv_row::guide_on_web(self.live.channels.len()) => self.open_web_guide(),
             Some("guide") if self.settings.live_tv_row && !self.over_live_tv => {
                 self.screen = None;
                 self.panel = None;
@@ -1041,6 +1048,7 @@ impl App {
                 self.redraw = true;
                 self.read_open_apps();
                 self.read_resume();
+        self.read_iptv_row();
                 note!("shown");
             }
             _ => self.redraw = true,
@@ -1411,6 +1419,7 @@ fn run() -> i32 {
         alone,
         guide: None,
         live: live::Live::new(),
+        iptv: iptv_row::Row::default(),
         over_live_tv,
         side,
         quit_at: None,

@@ -257,6 +257,8 @@ impl crate::App {
                 let logo = c.logo_path.as_ref().and_then(|p| self.live.logos.get(p)).cloned();
                 shown.push(LiveShown { now: on.now.cloned(), next: on.next.cloned(), loading: self.live.pending.contains(&c.signal), logo, id: c.id, number: c.number, name: c.name });
             }
+        } else if let Some(iptv) = self.iptv_shown(t) {
+            shown = iptv;
         }
         self.live.shown_minute = t / 60;
         self.home.set_live(&mut self.draw, shown, crate::ticks());

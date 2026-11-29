@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
-[ $# -ge 1 ] || { echo "usage: [LUMEN_PRIVATE=1] [LUMEN_HOME=1] host-shot.sh <out.png> [--as lumen-guide|lumen-quick] [--at <ms>] [--against <kept.png, from native/lumen>] [left|right|up|down|back ...]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: [LUMEN_PRIVATE=1] [LUMEN_HOME=1] [LUMEN_IPTV=1] host-shot.sh <out.png> [--as lumen-guide|lumen-quick] [--at <ms>] [--against <kept.png, from native/lumen>] [left|right|up|down|back ...]" >&2; exit 2; }
 OUT=$1
 shift
 PROGRAM=lumen
@@ -13,6 +13,8 @@ rm -rf "$HOST" && mkdir -p "$HOST/store"
 LUMEN_PRIVATE=${LUMEN_PRIVATE:-0} sh "$HERE/assets.sh" "$HOST"
 cp "$HERE/fixtures/lumen-config.json" "$HERE/fixtures/weather-Leeds.json" "$HERE/fixtures/livetv.json" "$HERE/fixtures/resume.json" "$HOST/store/"
 cp -R "$HERE/fixtures/resume" "$HOST/store/resume"
+# LUMEN_IPTV=1: a TV without aerial channels, whose Live TV row has the IPTV channels the web Lumen shared (fixtures/livetv-row.json)
+if [ "${LUMEN_IPTV:-0}" = 1 ]; then rm -f "$HOST/store/livetv.json"; cp "$HERE/fixtures/livetv-row.json" "$HOST/store/"; cp -R "$HERE/fixtures/iptv-logos" "$HOST/store/iptv-logos"; fi
 # LUMEN_HOME=1: the web Lumen has shared a picks server, so Control Center has its Home row (fixtures/home.json is the fake server)
 if [ "${LUMEN_HOME:-0}" = 1 ]; then cp "$HERE/fixtures/recos-server.json" "$HOST/store/"; fi
 export LUMEN_CLOCK="${LUMEN_CLOCK-21:17|Tuesday November 24}"

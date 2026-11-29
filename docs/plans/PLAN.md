@@ -72,6 +72,16 @@ server made from the contract's examples, built in from the draft folder; not on
       Jellyfin signed in; the pictures come; OK plays the title in the web Lumen from its place; after a film and Home, the row shows the
       new place (the web's re-read 3 s after it goes to the back has to land before Lumen Native copies the file); moving along the row
       keeps every frame with the picture on.
+- [ ] Lumen Native's Live TV row with IPTV channels (2026-11-29, branch `native/iptv-row`) **(verify)**: on a TV without aerial
+      channels, the row shows the IPTV channels (Jellyfin's Live TV) of the web Lumen's own row, from `/var/lib/homehook/livetv-row.json`
+      (written by the web Lumen, branch `web/native-bridge-2`; the format is at the top of `native/lumen/src/iptv_row.rs`). Lumen Native
+      copies it on a start and each time it comes to the front, fetches the logos into its store, and draws logo, now and next and progress
+      as for aerial channels; aerial channels, when the TV has any, keep the row as before. OK on a channel opens the web Lumen with
+      `{"live":"jf:<id>","from":"com.samrenfrew.lumen.native"}`; the Guide tile and the `guide` view open the web Guide (`{"view":"guide"}`)
+      while the TV has no aerial channel. No preview on IPTV tiles. Seen on the NAS only (`LUMEN_IPTV=1 host-shot.sh`, from
+      `fixtures/livetv-row.json`). Check on the TV: the row is there once the web Lumen has run once; the logos come; now and next move on
+      when a programme ends (the file's next takes over, until the web writes it again); OK plays the channel in the web Lumen and Back
+      comes back to the native home; the Guide tile opens the web Guide.
 - [ ] Down on the last home row no longer hides the dock (2026-11-29, branch `web/no-dock-down`, not built): a Down too many left an
       empty screen and cost a key, and the slide of the whole screen lagged (the owner, confirmed by a design review). Settings > Home
       Screen > Hide the dock is now Off or After idle, Off by default; a saved Down arrow becomes Off, Both becomes After idle. Type check
