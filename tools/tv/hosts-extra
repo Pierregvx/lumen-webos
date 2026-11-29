@@ -1,3 +1,8 @@
 # Extra names blocked on this TV, kept in /etc/hosts by watch.sh (the dashboard rebuilds its own table at boot and would drop hand edits).
-# One name per line as "0.0.0.0 <name>" and ":: <name>"; watch.sh copies nothing else. Empty for now: the old list was JioHotstar's ad hosts
-# from the previous TV. Fill it from a capture of what this TV actually calls.
+# One name per line as "0.0.0.0 <name>" and ":: <name>"; watch.sh copies nothing else. The old list was JioHotstar's ad hosts from the
+# previous TV. Add to it from a capture of what this TV actually calls. Lumen copies this file only to a TV that has none, so a new line
+# here reaches a TV that has one only by hand.
+# 2026-11-07 (from ammar027/lumen-webos ffe1805): LG's update server, missed by the Homebrew Channel's update block (it covers snu, su,
+# su-dev and su-ssl). Without it the update service learns of a new firmware at each boot and shows its alert.
+0.0.0.0	nsu.lge.com
+::	nsu.lge.com
