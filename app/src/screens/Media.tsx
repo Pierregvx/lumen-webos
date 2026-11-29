@@ -25,7 +25,7 @@ import {RequestPanel} from '../components/RequestPanel';
 import {QualityPanel} from '../components/QualityPanel';
 import {RatePanel} from '../components/RatePanel';
 import {rate, ratings} from '../lib/ratings';
-import {byGenre, byType, findByTmdb, genres, imageUrl, latest, search as searchJellyfin, type JellyfinServer, type MediaItem} from '../lib/jellyfin';
+import {byGenre, byType, findByTmdb, genres, imageUrl, latest, search as searchJellyfin, unwatched, type JellyfinServer, type MediaItem} from '../lib/jellyfin';
 import {categories, details, discover, personTitles, platformTitles, PLATFORMS, request, searchSeerr, type Availability, type Platform, type SeerrPerson, type SeerrServer, type SeerrTitle} from '../lib/seerr';
 import {openTrailer} from '../lib/play';
 import {launchApp} from '../lib/launch';
@@ -104,6 +104,8 @@ const ROW_STEP = 420;
 /** posters the focused one may sit from the left before the row scrolls */
 const FOCUS_COL = 2;
 const GENRE_ROWS = 6;
+/** « Not watched yet » keeps this many */
+const UNWATCHED_MAX = 40;
 const HERO_AFTER_MS = 250;
 /** the lettering's width asked of Jellyfin: twice the widest it is drawn (theme/media.css, .media__wordmark) */
 const LOGO_WIDTH = 1280;
@@ -188,33 +190,42 @@ function keepRecord (key: string, more: SeerrTitle): void {
 /** the TV says it has no network (navigator.onLine is only trusted when false) */
 const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
-/** `onFail`: Recently added, Films and Series all failed (the server is off, or the network) */
+/** The Library tab's rows under Resume, each in its place whatever order they come in: a plugin's own rows (« Your series coming back »),
+ *  « Not watched yet », Recently added, Films, Series, the genres. `onFail`: Recently added, Films and Series all failed (the server is off,
+ *  or the network). */
 function loadLibrary (s: JellyfinServer, onPart: (list: Shelf[]) => void, onFail: () => void): void {
-	const list: Shelf[] = [];
+	const slots: Shelf[][] = [];
 	let fails = 0;
 	const fail = () => { if (++fails === 3) onFail(); };
-	const put = (shelf: Shelf, at: number) => {
-		if (!shelf.items.length) return;
-		list[at] = shelf;
-		onPart(list.filter(Boolean));
+	const put = (at: number, shelves: Shelf[]) => {
+		slots[at] = shelves.filter((sh) => sh.items.length > 0);
+		onPart(slots.reduce((all, x) => all.concat(x || []), [] as Shelf[]));
 	};
 	const entries = (items: MediaItem[]) => items.map((it) => fromJellyfin(s, it));
+	const UNSEEN = 1, LATEST = 2, MOVIES = 3, SERIES = 4, GENRES = 5;
+	const unseen = (items: MediaItem[]) => put(UNSEEN, [{id: 'unwatched', label: 'Not watched yet', items: entries(items)}]);
 	const own = () => {
-		latest(s).then((items) => put({id: 'latest', label: 'Recently added', items: entries(items)}, 0), fail);
-		byType(s, 'Movie').then((items) => put({id: 'movies', label: 'Films', items: entries(items)}, 1), fail);
-		byType(s, 'Series').then((items) => put({id: 'series', label: 'Series', items: entries(items)}, 2), fail);
+		latest(s).then((items) => put(LATEST, [{id: 'latest', label: 'Recently added', items: entries(items)}]), fail);
+		byType(s, 'Movie').then((items) => put(MOVIES, [{id: 'movies', label: 'Films', items: entries(items)}]), fail);
+		byType(s, 'Series').then((items) => put(SERIES, [{id: 'series', label: 'Series', items: entries(items)}]), fail);
 	};
-	// a plugin's library (its server reads Jellyfin) gives the first three rows; when it fails, Jellyfin is read here
+	// « Not watched yet » can be left out: the Library shows without it
+	const ownUnseen = () => { unwatched(s).then(unseen, () => undefined); };
+	// a plugin's library (its server reads Jellyfin) gives the first rows; when it fails, Jellyfin is read here
 	const lib = pluginLibrary();
 	if (lib) {
 		lib.read().then((r) => {
-			put({id: 'latest', label: 'Recently added', items: entries(r.latest)}, 0);
-			put({id: 'movies', label: 'Films', items: entries(r.movies)}, 1);
-			put({id: 'series', label: 'Series', items: entries(r.series)}, 2);
-		}, own);
-	} else own();
+			if (r.unwatched) unseen(r.unwatched); else ownUnseen();
+			put(LATEST, [{id: 'latest', label: 'Recently added', items: entries(r.latest)}]);
+			put(MOVIES, [{id: 'movies', label: 'Films', items: entries(r.movies)}]);
+			put(SERIES, [{id: 'series', label: 'Series', items: entries(r.series)}]);
+		}, () => { own(); ownUnseen(); });
+		// its own rows (titles as Discover's), kept apart from Lumen's by their id
+		if (lib.rows) lib.rows().then((rows) => put(0, shelvesOf(rows).map((sh) => ({...sh, id: 'lib:' + sh.id}))), () => undefined);
+	} else { own(); ownUnseen(); }
+	const rows: Shelf[] = [];
 	genres(s).then((names) => names.slice(0, GENRE_ROWS).forEach((g, i) => {
-		byGenre(s, g).then((items) => put({id: 'genre:' + g, label: g, items: entries(items)}, 3 + i), () => undefined);
+		byGenre(s, g).then((items) => { rows[i] = {id: 'genre:' + g, label: g, items: entries(items)}; put(GENRES, rows.filter(Boolean)); }, () => undefined);
 	}), () => undefined);
 }
 
@@ -390,6 +401,27 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 	}, [query]);
 
 	const resumeShelf = useMemo((): Shelf | null => (s && state.resume.length ? {id: 'resume', label: 'Resume', items: state.resume.map((it) => fromJellyfin(s, it))} : null), [s && s.token, state.resume]);
+	/** the Library's rows under Resume, each title once: « Not watched yet » without what Resume has or this TV rated, a plugin's rows
+	 *  without a series whose new season leads the home screen's Resume row (its New season badge) */
+	const libraryShelves = useMemo((): Shelf[] => {
+		const begun: Record<string, true> = {};
+		state.resume.forEach((it) => { begun[it.id] = true; if (it.seriesId) begun[it.seriesId] = true; if (it.tmdbId && it.type !== 'Episode') begun[it.tmdbId] = true; });
+		ratings().forEach((x) => { begun[x.id] = true; });
+		const fresh: Record<string, true> = {};
+		state.seasons.forEach((x) => { fresh[x.title.tmdbId] = true; });
+		const once: Record<string, true> = {};
+		const keep = (e: Entry): boolean => {
+			const it = e.jf;
+			if (!it || begun[it.id] || (it.tmdbId && begun[it.tmdbId])) return false;
+			const k = it.tmdbId ? it.type + it.tmdbId : it.id;
+			if (once[k]) return false;
+			once[k] = true;
+			return true;
+		};
+		return (shelves.library || []).map((sh) => (sh.id === 'unwatched' ? {...sh, items: sh.items.filter(keep).slice(0, UNWATCHED_MAX)}
+			: sh.id.indexOf('lib:') === 0 ? {...sh, items: sh.items.filter((e) => !(e.sr && e.sr.type === 'tv' && fresh[e.sr.tmdbId]))} : sh))
+			.filter((sh) => sh.items.length > 0);
+	}, [shelves.library, state.resume, state.seasons, rated]);
 
 	// Discover: For you, Seerr's first list, the platforms, then its other lists. The platforms are not first: only the first row reaches the
 	// title's buttons. For you arriving moves every row down one, as the focus does.
@@ -399,14 +431,14 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 			return kind === 'all' ? all : all.map((sh) => ({...sh, items: sh.items.filter((e) => e.sr && e.sr.type === kind)})).filter((sh) => sh.items.length > 0);
 		}
 		// Library: what is in progress first, as the home screen's Resume row has it (Jellyfin's titles only: the requests stay on home)
-		if (tab === 'library') return resumeShelf ? [resumeShelf].concat(shelves.library || []) : shelves.library || [];
+		if (tab === 'library') return resumeShelf ? [resumeShelf].concat(libraryShelves) : libraryShelves;
 		if (tab !== 'discover') return shelves[tab] || [];
 		const lists = shelves.discover || [];
 		// a plugin's first row may be the person's own list (« later »): it stays under For you, the platforms after the next one
 		const lead = cat ? lists.filter((x) => x.id === 'later') : [];
 		const rest = cat ? lists.filter((x) => x.id !== 'later') : lists;
 		return (forYou && showForYou ? [forYou] : []).concat(lead, rest.slice(0, 1), (cat ? [brands] : [BRANDS]).filter((x): x is Shelf => !!x), rest.slice(1));
-	}, [place, kind, tab, shelves, forYou, showForYou, resumeShelf, brands, cat]);
+	}, [place, kind, tab, shelves, forYou, showForYou, resumeShelf, libraryShelves, brands, cat]);
 	/** the page has films and series both: All, Films and Series are offered */
 	const both = useMemo(() => {
 		const all = place && place.shelves ? place.shelves.concat(place.more || []) : [];

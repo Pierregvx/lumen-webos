@@ -252,6 +252,12 @@ export function byGenre (s: JellyfinServer, genre: string): Promise<MediaItem[]>
 	return items(s, `/Items?${q(s, `includeItemTypes=Movie,Series&recursive=true&sortBy=CommunityRating&sortOrder=Descending&limit=40&genres=${encodeURIComponent(genre)}`)}`);
 }
 
+/** « Not watched yet »: the films and series here never begun (no place kept, no episode watched), the latest added first. */
+export function unwatched (s: JellyfinServer): Promise<MediaItem[]> {
+	return items(s, `/Items?${q(s, 'includeItemTypes=Movie,Series&recursive=true&isPlayed=false&sortBy=DateCreated&sortOrder=Descending&limit=120')}`)
+		.then((list) => list.filter((it) => !it.played && !it.progress && !it.resumeTicks));
+}
+
 /** Films and series watched, the most recent first (for the AI picks). */
 export function watched (s: JellyfinServer): Promise<MediaItem[]> {
 	return items(s, `/Items?${q(s, 'includeItemTypes=Movie,Series&recursive=true&isPlayed=true&sortBy=DatePlayed&sortOrder=Descending&limit=60')}`);

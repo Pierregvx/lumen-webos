@@ -123,8 +123,16 @@ export interface CatalogSource {
 
 /** The library's rows as Lumen's own Jellyfin items (their ids are Jellyfin's, so a title opens and plays as before; images are drawn from
  *  `primaryOf` / `backdropOf` with the Jellyfin server Lumen is signed in to). */
-export interface LibraryRows { resume: MediaItem[]; latest: MediaItem[]; movies: MediaItem[]; series: MediaItem[] }
-export interface LibrarySource { read: () => Promise<LibraryRows> }
+export interface LibraryRows {
+	resume: MediaItem[]; latest: MediaItem[]; movies: MediaItem[]; series: MediaItem[];
+	/** « Not watched yet »: what is here and the person never began, the latest added first; absent, Lumen works it out from Jellyfin */
+	unwatched?: MediaItem[];
+}
+export interface LibrarySource {
+	read: () => Promise<LibraryRows>;
+	/** rows of titles under Resume in the Library tab (« Your series coming back »), as Discover's; a failure leaves them out */
+	rows?: () => Promise<Row[]>;
+}
 /** the picture a request is made in: the best that comes, or a resolution */
 export type RequestQuality = 'best' | '2160p' | '1080p' | '720p';
 /** what a request carries besides its seasons; `now`: downloaded at once rather than in the off-peak hours */

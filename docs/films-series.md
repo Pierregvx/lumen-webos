@@ -48,7 +48,10 @@ opens the same 1 to 10 panel ("Your rating", starting at the score given); OK ke
 cancels. A library title is kept by its Jellyfin id (an episode rates its series), a Seerr title seen elsewhere by its TMDB id
 (`tmdb:tv:2190`), as Ciné Pierro does. Requesting a series with many seasons (South Park, 30) scrolls the list of seasons with the focus.
 
-- **Library**: Recently added, Films, Series, then the six best-filled genres. OK twice plays (see the buttons below).
+- **Library**: under Resume, a plugin's own rows (Ciné Pierro's **Your series coming back**: the followed series with a new season within
+  60 days, each with its day on its poster; a series already shown with a New season badge is left out), then **Not watched yet** (what is
+  here and was never begun, the latest added first, 40 at most; the plugin's list when it gives one, else Jellyfin's, without what Resume
+  shows or this TV rated), then Recently added, Films, Series, then the six best-filled genres. OK twice plays (see the buttons below).
 - **Discover**: Seerr's trending, popular and upcoming films. Badges: Available (in the library: Play plays it), Requested, a percentage
   while it downloads. Request on a title that is not in the library asks for it; a series opens a panel: All seasons, or tick seasons and
   Request.
