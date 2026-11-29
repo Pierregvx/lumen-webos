@@ -3,6 +3,7 @@ import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'preact/
 import {Glyph, type GlyphName} from './Glyph';
 import {useKeys, clamp, type NavKey} from '../hooks/useKeys';
 import {airLine, lastHome, playSpeaker, readHome, setPlugs, setSpeakerVolume, type Home} from '../lib/home';
+import {shareRecoServer} from '../lib/recos';
 import {PICTURE_LABEL, PICTURE_MODES, SOUND_LABEL, SOUND_MODES, setSoundMode, readBacklight, readControls, setBacklight, setEyeComfort, restartTv, screenOff, setPictureMode, type Controls} from '../lib/tvcontrols';
 
 export type CenterAction = 'lg-home' | 'art';
@@ -95,7 +96,7 @@ const listHeight = (count: number) => count * OPT_H + (count - 1) * OPT_GAP;
 /** the TV's values as last read or set, so the panel opens on them rather than on defaults that jump when the read lands */
 let lastValues: Controls = {volume: 0, muted: false, picture: 'normal', sound: 'standard', backlight: 100, eyeComfort: false};
 /** Read the TV's values ahead of the first open (app.tsx calls it 4 s after each return). */
-export function prefetchControls (): void { readControls().then((v) => { lastValues = v; }).catch(() => undefined); readHome().catch(() => undefined); }
+export function prefetchControls (): void { readControls().then((v) => { lastValues = v; }).catch(() => undefined); readHome().catch(() => undefined); shareRecoServer(); }
 
 type Phase = 'grid' | 'opening' | 'list' | 'closing';
 interface Morph {kind: 'open' | 'close'; cell: MenuCell; geo: {x: number; y: number; w: number; h: number; fw: number; fh: number; tile: End; list: End}}

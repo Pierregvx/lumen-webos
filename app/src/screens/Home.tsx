@@ -52,7 +52,7 @@ interface Props {
 	weatherLine?: boolean;
 	/** the weather widget above the dock, and its size */
 	forecast?: 'small' | 'large';
-	/** off | down | idle | both: when the dock slides away */
+	/** off | idle: when the dock slides away (after 30 s with no key) */
 	dockHide?: string;
 	/** darken the wallpaper while the dock is hidden */
 	dockDim?: boolean;
@@ -225,7 +225,7 @@ export function Home ({rows, topItems, inputs, active, onActivate, showPeriod, o
 	// the idle timer follows the option; moving the pointer brings a hidden dock back
 	useEffect(() => {
 		const m = nav.current;
-		if (dockHide === 'off' || dockHide === 'idle' || !dockHide) { if (dockHide !== 'idle' && m.dockHidden) { m.dockHidden = false; render(); } }
+		if (dockHide !== 'idle' && m.dockHidden) { m.dockHidden = false; render(); }
 		armIdle();
 		const show = () => { const k = nav.current; if (k.dockHidden) { k.dockHidden = false; armIdle(); render(); } };
 		window.addEventListener('mousemove', show);
@@ -370,7 +370,7 @@ export function Home ({rows, topItems, inputs, active, onActivate, showPeriod, o
 	const armIdle = () => {
 		window.clearTimeout(idleTimer.current);
 		const mode = latest.current.dockHide;
-		if (mode !== 'idle' && mode !== 'both') return;
+		if (mode !== 'idle') return;
 		idleTimer.current = window.setTimeout(() => {
 			const m = nav.current;
 			if (m.zone === 'rows' && !m.moving && !document.hidden) { m.dockHidden = true; render(); }
@@ -382,7 +382,6 @@ export function Home ({rows, topItems, inputs, active, onActivate, showPeriod, o
 		drawAll();
 		const {rows: allRows, topItems: tops, inputs: ins, onEdit: edit, folders: fl} = latest.current;
 		n.mode = 'key';
-		const hideMode = latest.current.dockHide;
 		if (n.dockHidden) { n.dockHidden = false; armIdle(); render(); return true; }   // the key that brings the dock back does nothing else
 		armIdle();
 		if (!n.engaged) { n.engaged = true; if (key === 'enter') n.swallowOk = true; render(); return true; }   // the first press only brings the focus up
@@ -457,8 +456,7 @@ export function Home ({rows, topItems, inputs, active, onActivate, showPeriod, o
 		switch (key) {
 			case 'up': if (rowIndex === 0) n.zone = 'top'; else moveRow(rowIndex - 1); break;
 			case 'down':
-				if (rowIndex >= allRows.length - 1 && (hideMode === 'down' || hideMode === 'both')) n.dockHidden = true;
-				else moveRow(Math.min(allRows.length - 1, rowIndex + 1));
+				moveRow(Math.min(allRows.length - 1, rowIndex + 1));   // the last row is the end: Down there does nothing
 				break;
 			case 'left': n.columns[row.id] = clamp(columnOf(row) - 1, 0, row.items.length - 1); break;
 			case 'right': n.columns[row.id] = clamp(columnOf(row) + 1, 0, row.items.length - 1); break;

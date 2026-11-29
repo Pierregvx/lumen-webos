@@ -223,7 +223,7 @@ function onTvOption (id: string, tv: TvState | null, run: (id: string, job: () =
 
 export function App () {
 	// opened by watch.sh for the TV's screensaver: the first frame is the screensaver, so the home screen never shows first
-	const [screen, setScreen] = useState<Screen>(() => import.meta.env.DEV && /[?&]settings/.test(location.search) ? 'settings' : startParams().view === 'ambient' && loadConfig().ambientOn ? 'ambient' : 'home');
+	const [screen, setScreen] = useState<Screen>(() => import.meta.env.DEV && /[?&]settings/.test(location.search) ? 'settings' : startParams().view === 'ambient' && loadConfig().ambientOn ? 'ambient' : startParams().view === 'films' ? 'media' : 'home');
 	// Immich (Settings > Immich): whether a server is set up on the TV, and its albums; read again each time Settings opens
 	const [immich, setImmich] = useState<{ready: boolean; albums: {id: string; title: string}[]}>({ready: !!cachedServer(), albums: []});
 	// Settings > Immich: the address and key being typed, and how the last Test connection went
@@ -365,23 +365,25 @@ export function App () {
 		let seq = 0;
 		const apply = (p: LaunchParams) => {
 			// {"play":{...}} is Ciné Pierro's "Sur la TV": the effect below starts it, once Jellyfin is there on a cold start
-			if (p.play) { playAsked.current = {...p.play, seq: playAsked.current.seq + 1}; setLiveOn(null); setScreen('home'); setControls(false); setPlayAsks((n) => n + 1); return; }
+			if (p.play) { filmsFrom.current = ''; playAsked.current = {...p.play, seq: playAsked.current.seq + 1}; setLiveOn(null); setScreen('home'); setControls(false); setPlayAsks((n) => n + 1); return; }
 			if (p.view === 'recent') setFocusRow({id: ROW.dock, seq: ++seq});
 			// watch.sh opens Lumen with {"view":"ambient"} when the TV's screensaver starts (Settings > Screensaver), with the app it came up over in from
 			if (p.view === 'ambient' && configRef.current.ambientOn) { ambientOpening.current = null; saverFrom.current = p.from || ''; setScreen('ambient'); }
+			// {"view":"films"} is Lumen Native's Films & series tile: Films & series, and Back from it goes back to the app in from
+			if (p.view === 'films') { saverFrom.current = ''; filmsFrom.current = p.from || ''; setPlaying(null); setLiveOn(null); setScreen('media'); setControls(false); }
 			// {"view":"guide"} is the remote's Guide button, rebound with LG Input Hook; the Guide only has data with the Live TV row on
-			if (p.view === 'guide' && configRef.current.liveTvRow) { setPlaying(null); setLiveOn(null); setScreen('guide'); setControls(false); setGuideOpens((n) => n + 1); }
+			if (p.view === 'guide' && configRef.current.liveTvRow) { filmsFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('guide'); setControls(false); setGuideOpens((n) => n + 1); }
 			// {"view":"controls"} is the remote's settings button, rebound with LG Input Hook. From another app: Control Center over the home screen.
 			// With Lumen already in front: it opens or closes over whatever is on screen, a film playing included.
 			if (p.view === 'controls') {
-				if (document.hidden || Date.now() - shownAt.current < FROM_APP_MS) { saverFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(true); }
+				if (document.hidden || Date.now() - shownAt.current < FROM_APP_MS) { saverFrom.current = ''; filmsFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(true); }
 				else setControls((open) => !open);
 			}
 			// {"view":"inputs"} is the remote's Source button, rebound with LG Input Hook (tools/tv/remote.py): the home screen with its Inputs panel
 			// open; pressed again while it is open, the next input (Home moves the focus down the list)
 			if (p.view === 'inputs') { saverFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); setInputsAsks((n) => n + 1); }
 			// a plain relaunch is the remote's Home button: back to the home screen from Settings, the Guide, the screensaver or Control Center
-			if (!p.view) { saverFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); }
+			if (!p.view) { saverFrom.current = ''; filmsFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); }
 		};
 		apply(startParams());
 		return onRelaunch(apply);
@@ -528,6 +530,14 @@ export function App () {
 	const ambientOpening = useRef<ReturnType<typeof shownWallpaper>>(null);
 	// the app the TV's screensaver came up over: a key that ends the screensaver goes back to it (a paused film), not to the home screen
 	const saverFrom = useRef('');
+	// the app that opened Films & series with {"view":"films"} (Lumen Native): Back from Films & series goes back to it, not to this home screen
+	const filmsFrom = useRef('');
+	const leaveMedia = () => {
+		const from = filmsFrom.current;
+		filmsFrom.current = '';
+		setScreen('home');
+		if (from) launchApp(from).catch(() => undefined);
+	};
 	useEffect(() => setVideoWallpaper(videoOn), [videoOn]);
 	useEffect(() => { setAmbientFlag(config.ambientOn); }, [config.ambientOn]);
 	useEffect(() => { clearSaverOffFlag(); }, []);
@@ -722,7 +732,7 @@ export function App () {
 				: {labels: ['Pictures', 'Video', 'Plain'], values: ['pictures', 'video', 'plain'], now: config.wallpaperType},
 			[OPTION.immichDays]: {labels: ['Last month', 'Last 3 months', 'Last 6 months', 'Last year'], values: [30, 90, 180, 365], now: config.immichRecentDays},
 			[OPTION.wpAuto]: {labels: ['Off', '30 sec', '1 min', '5 min', '15 min', '30 min', '60 min'], values: WP_AUTO_CHOICES, now: config.wpAutoMinutes},
-			[OPTION.dockHide]: {labels: ['Off', 'Down arrow', 'After idle', 'Both'], values: ['off', 'down', 'idle', 'both'], now: config.dockHide},
+			[OPTION.dockHide]: {labels: ['Off', 'After idle'], values: ['off', 'idle'], now: config.dockHide},
 			[OPTION.resumePicture]: {labels: ['Off', 'Quick', 'Normal'], values: ['off', 'quick', 'normal'], now: config.resumePicture},
 			[OPTION.playIn]: {labels: ['Lumen', 'The Jellyfin app'], values: ['lumen', 'jellyfin'], now: config.playIn},
 			[OPTION.ambientOn]: {labels: ['Enabled', 'Disabled'], values: ['on', 'off'], now: config.ambientOn ? 'on' : 'off'},
@@ -823,7 +833,7 @@ export function App () {
 				id: OPTION.dockHide,
 				group: 'home' as const,
 				label: 'Hide the dock',
-				description: 'Down arrow: Down on the last row slides the dock away. After idle: it hides itself after 30 seconds without a key press. Any key brings it back.',
+				description: 'After idle: the dock hides itself after 30 seconds without a key press. Any key brings it back.',
 				value: config.dockHide !== 'off',
 				...listed(OPTION.dockHide)
 			},
@@ -1692,7 +1702,7 @@ export function App () {
 				else { sendRatings(); if (score !== null) showToast(`${toRateNow.title} · ${score}/10`); }
 				setToRateNow(null);
 			}} />}
-			{screen === 'media' && <Media state={media} openRequest={mediaRequest} forYou={config.aiRow} active={!controls && !watching && !toRateNow} onPlay={startPlay} onClose={() => { setMediaRequest(null); setScreen('home'); }} onToast={showToast} />}
+			{screen === 'media' && <Media state={media} openRequest={mediaRequest} forYou={config.aiRow} active={!controls && !watching && !toRateNow} onPlay={startPlay} onClose={() => { setMediaRequest(null); leaveMedia(); }} onToast={showToast} />}
 			{screen === 'settings' && <Settings tabs={tabs} wallpaper={wallpaper} options={options} active onToggle={onToggle} onReorder={onReorder} onOption={onOption} onChoose={onChoose} onText={onText} onClose={() => setScreen('home')} />}
 			{controls && <ControlCenter
 				darkMode={config.darkMode}

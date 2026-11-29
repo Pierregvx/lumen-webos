@@ -5,6 +5,7 @@
 import {readCache, writeCache} from './boot';
 import {loggedFetch} from './log';
 import {ratings} from './ratings';
+import {readFile, writeFile} from './root';
 import type {SeerrTitle} from './seerr';
 
 export interface AiPick { title: SeerrTitle; reason: string }
@@ -19,6 +20,21 @@ const SEND_TIMEOUT_MS = 8000;
 // The Claude key and taste profile were kept here when the TV called Claude itself: the server has them now, so the TV forgets them.
 try { localStorage.removeItem('recos-settings'); } catch { /* storage off: nothing kept either */ }
 
+/** where Lumen Native reads the address, for Control Center's Home row (it cannot read this page's storage); no token: the server lets
+ *  the TV's own address in */
+const SHARED_FILE = 'recos-server.json';
+/** what this launch last wrote or found there */
+let shared: string | null = null;
+
+/** Puts the address in /var/lib/homehook/recos-server.json, when it is not there already. Best effort: off the TV, or without the
+ *  Homebrew Channel, nothing is shared and Lumen Native shows no Home row. */
+export function shareRecoServer (): Promise<void> {
+	const text = JSON.stringify({url: recoServer()});
+	if (shared === text) return Promise.resolve();
+	return readFile(SHARED_FILE).then((had) => (had === text ? undefined : writeFile(SHARED_FILE, text)))
+		.then(() => { shared = text; }, () => undefined);
+}
+
 /** The picks server's address, or ''. */
 export function recoServer (): string { return readCache<string>(SERVER_KEY) || ''; }
 
@@ -29,6 +45,7 @@ export function saveRecoServer (typed: string): boolean {
 	if (url && !BASE.test(url)) return false;
 	writeCache(SERVER_KEY, url);
 	writeCache(CACHE_KEY, null);
+	shareRecoServer();
 	return true;
 }
 
