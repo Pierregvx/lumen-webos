@@ -4,7 +4,7 @@
 import {loggedFetch} from './log';
 import {type JellyfinServer, type MediaItem} from './jellyfin';
 import {copyOf} from './prepared';
-import {pickTrickplay, type Trickplay} from './trickplay';
+import {picturesOf, type Pictures} from './trickplay';
 
 export interface SubTrack { index: number; lang?: string; title?: string; isDefault: boolean; vttUrl: string }
 export interface Stream {
@@ -119,8 +119,11 @@ export function reportStart (s: JellyfinServer, st: Stream, positionTicks: numbe
 export function reportProgress (s: JellyfinServer, st: Stream, positionTicks: number, paused: boolean): Promise<void> { return Promise.all([report(s, '/Sessions/Playing/Progress', st, positionTicks, paused), mirror(s, st, positionTicks, false)]).then(() => undefined); }
 export function reportStopped (s: JellyfinServer, st: Stream, positionTicks: number): Promise<void> { return Promise.all([report(s, '/Sessions/Playing/Stopped', st, positionTicks, false), mirror(s, st, positionTicks, true)]).then(() => undefined); }
 
-/** The playing item's trickplay pictures (lib/trickplay.ts), or null: none made yet, or Jellyfin not answering. Never in the way of a play. */
-export function trickplayOf (s: JellyfinServer, st: Stream): Promise<Trickplay | null> {
-	return call<{Trickplay?: unknown}>(s, `/Items/${st.itemId}?userId=${s.userId}&Fields=Trickplay`)
-		.then((it) => pickTrickplay(it && it.Trickplay, st.mediaSourceId), () => null);
+export type {Pictures};
+
+/** The playing item's trickplay pictures (lib/trickplay.ts), else its original's when a copy plays, or null: none made yet, or Jellyfin
+ *  not answering. Never in the way of a play. */
+export function trickplayOf (s: JellyfinServer, st: Stream): Promise<Pictures | null> {
+	const fieldOf = (id: string) => call<{Trickplay?: unknown}>(s, `/Items/${id}?userId=${s.userId}&Fields=Trickplay`).then((it) => it && it.Trickplay);
+	return picturesOf(fieldOf, st.itemId, st.mediaSourceId, st.origId).catch(() => null);
 }

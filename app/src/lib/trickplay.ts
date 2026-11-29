@@ -13,6 +13,8 @@ export interface Trickplay {
 	count: number;
 	/** milliseconds between two pictures */
 	interval: number;
+	/** the media source the sheets are of (the key of Jellyfin's field), asked for with each sheet */
+	source: string;
 }
 
 interface RawInfo { Width?: number; Height?: number; TileWidth?: number; TileHeight?: number; ThumbnailCount?: number; Interval?: number }
@@ -22,13 +24,28 @@ interface RawInfo { Width?: number; Height?: number; TileWidth?: number; TileHei
 export function pickTrickplay (field: unknown, mediaSourceId: string): Trickplay | null {
 	if (!field || typeof field !== 'object') return null;
 	const bySource = field as Record<string, Record<string, RawInfo>>;
-	const widths = bySource[mediaSourceId] || bySource[Object.keys(bySource)[0]];
+	const source = bySource[mediaSourceId] ? mediaSourceId : Object.keys(bySource)[0];
+	const widths = source ? bySource[source] : undefined;
 	if (!widths || typeof widths !== 'object') return null;
 	const keys = Object.keys(widths).filter((k) => /^\d+$/.test(k)).sort((a, b) => Math.abs(+a - 320) - Math.abs(+b - 320));
 	const raw = keys.length ? widths[keys[0]] : null;
 	if (!raw) return null;
-	const t = {width: raw.Width || 0, height: raw.Height || 0, cols: raw.TileWidth || 0, rows: raw.TileHeight || 0, count: raw.ThumbnailCount || 0, interval: raw.Interval || 0};
+	const t = {width: raw.Width || 0, height: raw.Height || 0, cols: raw.TileWidth || 0, rows: raw.TileHeight || 0, count: raw.ThumbnailCount || 0, interval: raw.Interval || 0, source};
 	return t.width > 0 && t.height > 0 && t.cols > 0 && t.rows > 0 && t.count > 0 && t.interval > 0 ? t : null;
+}
+
+/** The pictures and the item whose sheets they are. */
+export interface Pictures extends Trickplay { itemId: string }
+
+/** The pictures of what plays, else of its original: a copy on the NAS's quiet disk (lib/prepared.ts) is made hours before it plays and
+ *  Jellyfin draws pictures at night, so a copy has none yet; it is the same file byte for byte, so the original's are its moments.
+ *  `fieldOf` gives an item's `Trickplay` field (null when Jellyfin does not answer). */
+export async function picturesOf (fieldOf: (id: string) => Promise<unknown>, itemId: string, mediaSourceId: string, origId?: string): Promise<Pictures | null> {
+	const own = pickTrickplay(await fieldOf(itemId).catch(() => null), mediaSourceId);
+	if (own) return {...own, itemId};
+	if (!origId) return null;
+	const orig = pickTrickplay(await fieldOf(origId).catch(() => null), '');
+	return orig ? {...orig, itemId: origId} : null;
 }
 
 export interface Tile { sheet: number; x: number; y: number }
