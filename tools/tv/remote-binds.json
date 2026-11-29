@@ -1,5 +1,6 @@
 {
-	"_doc": "What each remote button does, by name (tools/tv/remote.py keys). lg = LG's own, ignore = nothing, lumen, lumen:<view>, app:<id>, {\"exec\": ...}, {\"replace\": <button>}. Buttons left out keep what the TV has; GUIDE and LIST are watch.sh's.",
+	"_doc": "What each remote button does, by name (tools/tv/remote.py keys). lg = LG's own, ignore = nothing, lumen, lumen:<view>, app:<id>, {\"exec\": ...}, {\"replace\": <button>}. Buttons left out keep what the TV has; GUIDE and LIST are watch.sh's. _lumen: the Lumen that lumen and lumen:<view> open (com.samrenfrew.lumen.native once Lumen Native replaces the web app; GUIDE then needs watch.sh changed too).",
+	"_lumen": "com.samrenfrew.lumen",
 	"HOME": "lumen",
 	"SETTINGS": "lumen:controls",
 	"SOURCE": "lumen:inputs",

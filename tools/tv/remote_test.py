@@ -92,6 +92,12 @@ class FakeTV(unittest.TestCase):
 		self.assertIn("DISNEYPLUS   1042  nothing  ->  LG's own", out)
 		self.assertIn('1234', out); self.assertIn('acts as PAUSE', out)
 
+	def test_lumen_native_is_one_setting(self):
+		code, out, _ = run('--root', self.root, 'plan', self.spec({'_lumen': 'com.samrenfrew.lumen.native', 'HOME': 'lumen', 'SOURCE': 'lumen:inputs'}))
+		self.assertEqual(code, 0)
+		self.assertIn('HOME         773   open Lumen  ->  open Lumen Native', out)
+		self.assertIn('open Lumen Native (inputs)', out)
+
 	def test_history_names_the_codes(self):
 		code, out, _ = run('--root', self.root, 'history')
 		self.assertEqual(code, 0)

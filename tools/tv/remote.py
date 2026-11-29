@@ -83,15 +83,15 @@ def code_of(name):
 	raise Fail('unknown button %r (see `keys`, or give its code from `history`)' % name)
 
 
-def action_of(name, value):
+def action_of(name, value, lumen=LUMEN):
 	"""One entry of remote-binds.json -> Input Hook's action, or None for "lg" (no bind: LG's own behaviour)."""
 	if value == 'lg': return None
 	if value == 'ignore': return {'action': 'ignore'}
-	if value == 'lumen': return {'action': 'launch', 'id': LUMEN}
+	if value == 'lumen': return {'action': 'launch', 'id': lumen}
 	if isinstance(value, str) and value.startswith('lumen:'):
 		view = value[6:]
 		if not VIEW.match(view): raise Fail('%s: bad Lumen view %r' % (name, view))
-		return {'action': 'launch', 'id': LUMEN, 'params': {'view': view}}
+		return {'action': 'launch', 'id': lumen, 'params': {'view': view}}
 	if isinstance(value, str) and value.startswith('app:'):
 		app = value[4:]
 		if not APP_ID.match(app): raise Fail('%s: bad app id %r' % (name, app))
@@ -106,12 +106,14 @@ def action_of(name, value):
 def compile_binds(spec, current):
 	"""remote-binds.json -> the new keybinds.json. Buttons the spec leaves out keep what the TV has; GUIDE and LIST always do."""
 	out = dict(current)
+	lumen = spec.get('_lumen', LUMEN)   # com.samrenfrew.lumen.native once Lumen Native replaces the web app
+	if not isinstance(lumen, str) or not APP_ID.match(lumen): raise Fail('_lumen: bad app id %r' % lumen)
 	for name, value in spec.items():
 		if name.startswith('_'): continue
 		if name in NEVER: raise Fail('%s cannot be rebound: it would leave the remote unusable' % name)
 		if name in WATCH_OWNED: raise Fail('%s belongs to watch.sh, which rewrites it as the app in front changes' % name)
 		code = str(code_of(name))
-		action = action_of(name, value)
+		action = action_of(name, value, lumen)
 		if action is None: out.pop(code, None)
 		else: out[code] = action
 	return out
@@ -122,7 +124,7 @@ def describe(action):
 	a = action.get('action')
 	if a == 'ignore': return 'nothing'
 	if a == 'launch':
-		target = 'Lumen' if action.get('id') == LUMEN else action.get('id')
+		target = {LUMEN: 'Lumen', LUMEN + '.native': 'Lumen Native'}.get(action.get('id'), action.get('id'))
 		view = (action.get('params') or {}).get('view')
 		return 'open %s%s' % (target, ' (%s)' % view if view else '')
 	if a == 'exec': return 'run: ' + action.get('command', '')[:90]
