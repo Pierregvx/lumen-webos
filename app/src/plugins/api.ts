@@ -124,7 +124,11 @@ export interface CatalogSource {
 /** The library's rows as Lumen's own Jellyfin items (their ids are Jellyfin's, so a title opens and plays as before; images are drawn from
  *  `primaryOf` / `backdropOf` with the Jellyfin server Lumen is signed in to). */
 export interface LibraryRows { resume: MediaItem[]; latest: MediaItem[]; movies: MediaItem[]; series: MediaItem[] }
-export interface LibrarySource { read: () => Promise<LibraryRows> }
+export interface LibrarySource {
+	read: () => Promise<LibraryRows>;
+	/** « Ce soir ? » (the remote's Disney+ button, {"view":"tonight"}): a few titles to watch now, drawn afresh at each call */
+	tonight?: () => Promise<MediaItem[]>;
+}
 /** the picture a request is made in: the best that comes, or a resolution */
 export type RequestQuality = 'best' | '2160p' | '1080p' | '720p';
 /** what a request carries besides its seasons; `now`: downloaded at once rather than in the off-peak hours */

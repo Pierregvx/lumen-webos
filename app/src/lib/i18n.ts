@@ -691,6 +691,9 @@ const TABLE: Record<string, string[]> = {
 	],
 	// ----- Films & séries (docs/films-series.md) -----
 	"Resume": ["Weiterschauen", "Seguir viendo", "Reprendre", "Riprendi", "Continuar", "Verder kijken", "Devam et", "जारी रखें"],
+	"Tonight?": ["Heute Abend?", "¿Esta noche?", "Ce soir ?", "Stasera?", "Hoje à noite?", "Vanavond?", "Bu akşam?", "आज रात?"],
+	"Nothing to watch tonight": ["Heute Abend nichts zu sehen", "Nada que ver esta noche", "Rien à voir ce soir", "Niente da vedere stasera", "Nada para ver hoje", "Niets te kijken vanavond", "Bu akşam izlenecek bir şey yok", "आज रात देखने को कुछ नहीं"],
+	"Couldn't draw tonight's titles": ["Die Auswahl für heute Abend ging nicht", "No se pudo elegir para esta noche", "Le tirage de ce soir n’a pas marché", "Scelta di stasera non riuscita", "Não foi possível escolher para hoje", "De keuze voor vanavond lukte niet", "Bu akşamın seçimi yapılamadı", "आज रात का चुनाव नहीं हो सका"],
 	"Rate": ["Bewerten", "Valorar", "Noter", "Valuta", "Avaliar", "Beoordelen", "Puanla", "रेट करें"],
 	"Your rating": ["Deine Bewertung", "Tu valoración", "Ta note", "Il tuo voto", "A tua avaliação", "Jouw beoordeling", "Puanın", "आपकी रेटिंग"],
 	"OK keeps it for your picks · Back cancels": ["OK speichert sie für deine Empfehlungen · Zurück bricht ab", "OK la guarda para tus recomendaciones · Atrás cancela", "OK la garde pour tes suggestions · Retour annule", "OK lo salva per i tuoi consigli · Indietro annulla", "OK guarda-a para as tuas sugestões · Voltar cancela", "OK bewaart het voor je tips · Terug annuleert", "OK önerilerin için kaydeder · Geri iptal eder", "OK आपके सुझावों के लिए सहेजता है · वापस रद्द करता है"],

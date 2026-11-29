@@ -62,7 +62,7 @@ import {rate, toRate} from './lib/ratings';
 import {RatePanel} from './components/RatePanel';
 import type {MediaItem} from './lib/jellyfin';
 import {pickAgain, recoServer, saveRecoServer, sendRatings} from './lib/recos';
-import {catalog as pluginCatalog, catalogName, startPlugins, usePlugins} from './plugins';
+import {catalog as pluginCatalog, catalogName, library as pluginLibrary, startPlugins, usePlugins} from './plugins';
 import {pluginOption, pluginOptions, pluginText} from './plugins/settings';
 
 /** said when Jellyfin has refused the TV's sign-in */
@@ -255,6 +255,9 @@ export function App () {
 	// a fresh install first looks for the settings backup on the TV (lib/backup.ts); nothing is seeded until that has answered
 	const [restoring, setRestoring] = useState(() => !hasSavedConfig());
 	const [focusRow, setFocusRow] = useState<{id: string; seq: number} | undefined>(undefined);
+	/** « Ce soir ? »: the titles drawn by the remote's Disney+ button, shown in the Resume row's place until Lumen leaves the front */
+	const [tonight, setTonight] = useState<MediaItem[] | null>(null);
+	const [tonightAsks, setTonightAsks] = useState(0);
 	// the plugins start after the first frame, as the other start-up reads, and before them (this effect comes first, with no delay), so
 	// the rows below are read once, with the plugins on; the toast is drawn by showToast, defined further down
 	const pluginToast = useRef<(text: string, kind?: 'info' | 'error') => void>(() => undefined);
@@ -367,6 +370,9 @@ export function App () {
 			// {"play":{...}} is Ciné Pierro's "Sur la TV": the effect below starts it, once Jellyfin is there on a cold start
 			if (p.play) { filmsFrom.current = ''; playAsked.current = {...p.play, seq: playAsked.current.seq + 1}; setLiveOn(null); setScreen('home'); setControls(false); setPlayAsks((n) => n + 1); return; }
 			if (p.view === 'recent') setFocusRow({id: ROW.dock, seq: ++seq});
+			// {"view":"tonight"} is the remote's Disney+ button, rebound with LG Input Hook (tools/tv/remote.py): three titles to watch now,
+			// drawn by the library's plugin (Ciné Pierro's « Ce soir ? »); each press draws again
+			if (p.view === 'tonight') { saverFrom.current = ''; filmsFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); setTonightAsks((n) => n + 1); }
 			// watch.sh opens Lumen with {"view":"ambient"} when the TV's screensaver starts (Settings > Screensaver), with the app it came up over in from
 			if (p.view === 'ambient' && configRef.current.ambientOn) { ambientOpening.current = null; saverFrom.current = p.from || ''; setScreen('ambient'); }
 			// {"view":"films"} is Lumen Native's Films & series tile: Films & series, and Back from it goes back to the app in from
@@ -383,7 +389,7 @@ export function App () {
 			// open; pressed again while it is open, the next input (Home moves the focus down the list)
 			if (p.view === 'inputs') { saverFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); setInputsAsks((n) => n + 1); }
 			// a plain relaunch is the remote's Home button: back to the home screen from Settings, the Guide, the screensaver or Control Center
-			if (!p.view) { saverFrom.current = ''; filmsFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); }
+			if (!p.view) { setTonight(null); saverFrom.current = ''; filmsFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); }
 		};
 		apply(startParams());
 		return onRelaunch(apply);
@@ -624,11 +630,32 @@ export function App () {
 			.concat(plugged);
 	}, [shownApps, folderTiles, config.folders, config.homeInputs, inputs, running, media.jellyfin, jellyfinDropped]);
 
+	// « Ce soir ? »: drawn at each press; it gives the Resume row back once Lumen leaves the front
+	useEffect(() => {
+		if (!tonightAsks) return;
+		const lib = pluginLibrary();
+		if (!lib || !lib.tonight || !media.jellyfin) { showToast(tr("Couldn't draw tonight's titles"), 'error'); return; }
+		let live = true;
+		lib.tonight().then((list) => {
+			if (!live) return;
+			if (!list.length) { showToast(tr('Nothing to watch tonight')); return; }
+			setTonight(list);
+			setFocusRow({id: MEDIA.row, seq: Date.now()});
+		}, () => { if (live) showToast(tr("Couldn't draw tonight's titles"), 'error'); });
+		return () => { live = false; };
+	}, [tonightAsks]);
+	useEffect(() => {
+		if (!tonight) return;
+		const away = () => { if (document.hidden) setTonight(null); };
+		document.addEventListener('visibilitychange', away);
+		return () => document.removeEventListener('visibilitychange', away);
+	}, [tonight]);
+
 	/** the Resume row: what is in progress in Jellyfin, then what was requested in Seerr and is not in the library yet */
 	const resumeTiles = useMemo((): TileModel[] => {
 		const jf = media.jellyfin;
 		if (!jf) return [];
-		const watching = media.resume.map((it): TileModel => ({
+		const watching = (tonight || media.resume).map((it): TileModel => ({
 			key: MEDIA.item + it.id,
 			label: it.title,
 			resume: {title: it.title, subtitle: it.subtitle || (it.year ? String(it.year) : undefined), imageUrl: imageUrl(jf, it, 'Thumb', 640) || (it.stillOf ? imageUrl(jf, it, 'Still', 640) : '') || undefined, backdrop: imageUrl(jf, it, 'Backdrop', 1280) || undefined, progress: it.progress, ...quietTile(it)}
@@ -645,8 +672,9 @@ export function App () {
 			label: n.title.title,
 			resume: {title: n.title.title, subtitle: `${tr('Season')} ${n.season}`, imageUrl: n.title.backdropUrl, backdrop: n.title.backdropUrl, badge: tr('New season')}
 		}));
-		return fresh.concat(watching, asked);
-	}, [media.jellyfin, media.resume, media.pending, media.seasons, config.language, prepared]);
+		// « Ce soir ? » shows only what was drawn
+		return tonight ? watching : fresh.concat(watching, asked);
+	}, [media.jellyfin, media.resume, media.pending, media.seasons, config.language, prepared, tonight]);
 
 	// the first row (in the glass bar) holds config.firstRow apps; the rest make a grid of rows as wide below it, like the tvOS home screen
 	// (the grid rows are 'dock', 'dock:1', 'dock:2'...)
@@ -672,10 +700,10 @@ export function App () {
 	const rows: HomeRow[] = useMemo(() => {
 		const list: HomeRow[] = [{id: ROW.apps, label: 'Apps', items: homeTiles.slice(0, firstRow), emptyText: 'No apps selected — add some in Settings'}];
 		for (let at = firstRow, n = 0; at < homeTiles.length; at += firstRow, n++) list.push({id: n ? `${ROW.dock}:${n}` : ROW.dock, label: 'More apps', items: homeTiles.slice(at, at + firstRow)});
-		if (resumeTiles.length) list.push({id: MEDIA.row, label: 'Resume', titled: true, className: 'row--resume', below: LIVE_BELOW, slot: liveSlot, items: resumeTiles});
+		if (resumeTiles.length) list.push({id: MEDIA.row, label: tonight ? 'Tonight?' : 'Resume', titled: true, className: 'row--resume', below: LIVE_BELOW, slot: liveSlot, items: resumeTiles});
 		if (liveTiles.length) list.push({id: ROW.live, label: 'Live TV', titled: true, className: 'row--live', below: LIVE_BELOW, slot: liveSlot, items: liveTiles});
 		return list;
-	}, [homeTiles, shownInputs, config.language, firstRow, liveTiles, liveSlot, resumeTiles]);
+	}, [homeTiles, shownInputs, config.language, firstRow, liveTiles, liveSlot, resumeTiles, tonight]);
 
 	// Settings' tabs are only built while Settings is open
 	const inSettings = screen === 'settings';
@@ -1376,7 +1404,8 @@ export function App () {
 		if (item.key === LIVE.guide) { setScreen('guide'); return; }
 		if (item.key.indexOf(MEDIA.item) === 0) {
 			const jf = media.jellyfin;
-			const it = media.resume.filter((x) => MEDIA.item + x.id === item.key)[0];
+			const it = (tonight || []).concat(media.resume).filter((x) => MEDIA.item + x.id === item.key)[0];
+			if (tonight) setTonight(null);
 			if (jf && it) startPlay(it);
 			return;
 		}
@@ -1423,7 +1452,7 @@ export function App () {
 			updateConfig({...c, recentIds: [item.key].concat(c.recentIds.filter((x) => x !== item.key)).slice(0, RECENT_MAX)});
 		}
 		open(item.key, item.label);
-	}, [showToast, media.jellyfin, media.resume, media.seasons, media.seerr, media.refresh, media.dropSeason, startPlay, live.channels, watchChannel]);
+	}, [showToast, media.jellyfin, media.resume, media.seasons, media.seerr, media.refresh, media.dropSeason, startPlay, tonight, live.channels, watchChannel]);
 
 	/** hold OK on an app: move it one place along the home rows, or take it off the home screen */
 	const onEdit = useCallback((action: 'move' | 'remove' | 'uninstall' | 'folder-add' | 'folder-out', _rowId: string, key: string, arg: number | string = 0) => {
