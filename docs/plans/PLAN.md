@@ -407,8 +407,10 @@ In rough order of value:
    parameter (`{"contentTarget":"v=<id>"}` is documented; `target` is not).
 3. Remote buttons (`docs/remote.md`, ideas of 2026-11-29; each is one line in `tools/tv/remote-binds.json` plus what it opens).
    Free now: Prime Video (a copy of the gear) and Disney+ (nothing).
-   - Film roulette on Disney+: Lumen opens one unwatched film of the library, picked at random, on its page (Play, or Back and press
-     again). Lumen screen only, `{"view":"roulette"}`; no risk to the TV. Medium cost.
+   - **Film roulette on Disney+ (chosen by the owner, 2026-11-29; next):** Disney+ (1042) opens Lumen with `{"view":"tonight"}`, which
+     shows the three titles of Ciné Pierro's « Ce soir ? » (`GET /api/tv/v1/tonight?mood=any`, the server route being written the same
+     evening, see Ciné Pierro's roadmap); OK plays one as « Sur la TV » does, Disney+ again draws three more. Lumen web only for now:
+     Lumen Native has no films or player yet. Built against a fake answer first.
    - "Soirée ciné" on Prime Video: one press dims the living-room lights, sets the Sonos and the picture mode, and opens Films & séries.
      Needs a scene route in `lumen-recos` (the HA token stays on the server), so its server part goes in Ciné Pierro's roadmap once
      chosen. It acts in the house: try it at home. Medium cost.
