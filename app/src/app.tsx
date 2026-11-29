@@ -710,7 +710,7 @@ export function App () {
 				: {labels: ['Pictures', 'Video', 'Plain'], values: ['pictures', 'video', 'plain'], now: config.wallpaperType},
 			[OPTION.immichDays]: {labels: ['Last month', 'Last 3 months', 'Last 6 months', 'Last year'], values: [30, 90, 180, 365], now: config.immichRecentDays},
 			[OPTION.wpAuto]: {labels: ['Off', '30 sec', '1 min', '5 min', '15 min', '30 min', '60 min'], values: WP_AUTO_CHOICES, now: config.wpAutoMinutes},
-			[OPTION.dockHide]: {labels: ['Off', 'Down arrow', 'After idle', 'Both'], values: ['off', 'down', 'idle', 'both'], now: config.dockHide},
+			[OPTION.dockHide]: {labels: ['Off', 'After idle'], values: ['off', 'idle'], now: config.dockHide},
 			[OPTION.resumePicture]: {labels: ['Off', 'Quick', 'Normal'], values: ['off', 'quick', 'normal'], now: config.resumePicture},
 			[OPTION.playIn]: {labels: ['Lumen', 'The Jellyfin app'], values: ['lumen', 'jellyfin'], now: config.playIn},
 			[OPTION.ambientOn]: {labels: ['Enabled', 'Disabled'], values: ['on', 'off'], now: config.ambientOn ? 'on' : 'off'},
@@ -809,7 +809,7 @@ export function App () {
 				id: OPTION.dockHide,
 				group: 'home' as const,
 				label: 'Hide the dock',
-				description: 'Down arrow: Down on the last row slides the dock away. After idle: it hides itself after 30 seconds without a key press. Any key brings it back.',
+				description: 'After idle: the dock hides itself after 30 seconds without a key press. Any key brings it back.',
 				value: config.dockHide !== 'off',
 				...listed(OPTION.dockHide)
 			},

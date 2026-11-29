@@ -72,6 +72,10 @@ server made from the contract's examples, built in from the draft folder; not on
       Jellyfin signed in; the pictures come; OK plays the title in the web Lumen from its place; after a film and Home, the row shows the
       new place (the web's re-read 3 s after it goes to the back has to land before Lumen Native copies the file); moving along the row
       keeps every frame with the picture on.
+- [ ] Down on the last home row no longer hides the dock (2026-11-29, branch `web/no-dock-down`, not built): a Down too many left an
+      empty screen and cost a key, and the slide of the whole screen lagged (the owner, confirmed by a design review). Settings > Home
+      Screen > Hide the dock is now Off or After idle, Off by default; a saved Down arrow becomes Off, Both becomes After idle. Type check
+      and build pass (in Docker on the NAS). Check: Down on the Live TV row does nothing; After idle still hides the dock after 30 s.
 - [ ] The picture of the moment a jump aims at (2026-11-28, branch `claude/seek-pictures-tv`, on top of `claude/subs-live-tv`) **(verify)**:
       Left/Right (10 s, held 30 s) and the remote's ⏩/⏪ show, over the progress line at the place aimed at, Jellyfin's trickplay picture
       of that moment (`app/src/lib/trickplay.ts`: the sheet `/Videos/{id}/Trickplay/320/{n}.jpg` as a background, moved with
