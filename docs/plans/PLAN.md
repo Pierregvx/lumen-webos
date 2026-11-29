@@ -59,6 +59,10 @@ server made from the contract's examples, built in from the draft folder; not on
       (prepared hours before; Jellyfin draws pictures at night, so a copy has none yet), and Lumen asked the copy only. A copy now takes
       its original's pictures (`picturesOf`, the same file byte for byte), as Ciné Pierro's page already did. Check with the next episode
       of a series that is « Prêt, sans bruit ».
+- [ ] Two changes from upstream (branch `upstream/mem-log`, 2026-11-29, not on the TV yet): `watch.sh` writes one line a minute to
+      `/var/lib/homehook/mem.log` (memory level, free memory, swap, each running app's MB; why the TV last powered off, after a boot), and
+      `hosts-extra` blocks LG's update server `nsu.lge.com`. Lumen copies `hosts-extra` only to a TV that has none, so on this TV add the
+      two lines by hand. Check: `tail /var/lib/homehook/mem.log` grows by a line a minute; no LG update alert after a cold start.
 - [ ] Subtitles while they are taken out of a big file (2026-11-15, branch `claude/subs-live-tv` for the TV, `claude/subs-live` on `main`; Ciné Pierro's roadmap has the steps) **(verify)**: the first time a subtitle of a
       big file is asked for, the server's Jellyfin reads the whole file before it answers (minutes). With a plugin that has the
       `subtitles()` hook (Ciné Pierro, feature `subs-live`), the player shows the cues already out, asks again every 15 s, and shows
@@ -345,6 +349,27 @@ From `docs/research/prior-art.md` and upstream (ammar027/lumen-webos). Build wit
 - [ ] Frigate front door card: over the home screen or the screensaver, a card with the door camera's live view when Frigate sees a person or
       motion. Lumen listens to Home Assistant over its WebSocket API. Test which stream the TV plays (HLS, or JPEG frames from go2rtc).
 - [ ] Home Assistant buttons in Control Center: a short row of chosen entities (for example the lounge lights).
+
+## Next: from the upstream forks (sweep of 2026-11-29)
+
+Chain: Pierregvx ← samrenfrew (3.1.0 on 2026-11-27) ← ammar027 (source, from partridgeworks/webos-launcher). Our last merge is Sam's
+2.2.0 (`19f0c21`, 2026-11-08). Since then Sam's work is mostly Lumen Native, a rewrite in Rust (`native/`), which cannot be merged into
+the web app. Details and what was left out: the session report of 2026-11-29 (upstream).
+
+- [ ] Live TV logos as files in the app's folder, not 3 MB of data URIs in localStorage (Sam `fd24002`, `lib/livetv.ts` + `root.ts`
+      `syncLogos`/`writeLogos`): Sam measured that rewriting the 3 MB value stalls the guide's open by 100 to 370 ms. To adapt, as our
+      `livetv.ts` and `root.ts` differ. Done when the guide opens without that stall and the logos survive an update.
+- [ ] Exit, or Back out of an app, lands on LG Home (Open on the TV): compare with ammar `27dbf33` and `6159e4f` (at boot, LG's own Home
+      reopens the app you were in; the wake only replaces LG's screens) and couch-tv's `back_to_couch` (on webOS 26 an app going to an empty
+      screen, then LG Home within 6 s, counts as the app closing; it subscribes to the foreground app).
+- [ ] Recent Apps switcher (ammar `a4e7b45`, `e7bd676`, `58f3186`): close one or all open apps, from the hold-OK menu; "Close all" never
+      closes system apps (they took Lumen down). Fits with the Recents spike and Keep apps alive. To adapt, ammar's code base is apart.
+- [ ] Control Center: All settings (LG's Settings app) in place of Restart (Sam `d272757`, two lines). The owner's taste: ask first.
+- [ ] Control Center sound output menu, TV speaker, Bluetooth, optical (fork spaceXrace, 2026-11-28/29, on Sam's 3.1.0). Worth a look
+      next to the Sonos row only if the owner switches outputs.
+- [ ] Lumen Native and Lumen Overlay (Sam, 3.0 and 3.1): a native home (Rust) at a sixth of the memory, a Dock over apps on Home, one
+      overlay app for the Guide, Quick Settings and the screensaver. Not mergeable: decide whether to follow it, as Ciné Pierro, the
+      player and the plugins live in the web app.
 
 ## Later
 
