@@ -48,6 +48,12 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] « Ce soir ? » on the Disney+ button (2026-11-29, branch `claude/tonight-key` on `tv-1129-native-web`; Ciné Pierro `b5a4311`, its
+      plugin reads `GET /api/tv/v1/tonight`) **(verify)**: built and tested (app 18/18, plugin 33/33), **not installed** (the install was
+      stopped by the agent's safety check; the owner says when). Then `tools/tv/remote.py apply --yes --label ce-soir` binds Disney+ (1042)
+      to `{"view":"tonight"}`. Check: Disney+ from another app opens Lumen on the home screen with the Resume row titled « Ce soir ? » and
+      three titles, focused; OK plays one; Disney+ again draws three others; Home, or leaving Lumen, gives the Resume row back. Lumen Native
+      has no films yet, so this key stays on the web Lumen when Home moves to Native.
 - [ ] The Source button opens Lumen's Inputs panel (2026-11-29, branch `claude/remote-keys`, `docs/remote.md`) **(verify)**: on the TV
       since 2026-11-29 22:00, bound with `tools/tv/remote.py apply --label source-inputs`. The installed build is the Mac's
       `tv-1128-seek-pictures`, which lacks the branch, so a stopgap script was added to it from the NAS: `assets/source-inputs.js`, loaded
@@ -407,10 +413,6 @@ In rough order of value:
    parameter (`{"contentTarget":"v=<id>"}` is documented; `target` is not).
 3. Remote buttons (`docs/remote.md`, ideas of 2026-11-29; each is one line in `tools/tv/remote-binds.json` plus what it opens).
    Free now: Prime Video (a copy of the gear) and Disney+ (nothing).
-   - **Film roulette on Disney+ (chosen by the owner, 2026-11-29; next):** Disney+ (1042) opens Lumen with `{"view":"tonight"}`, which
-     shows the three titles of Ciné Pierro's « Ce soir ? » (`GET /api/tv/v1/tonight?mood=any`, the server route being written the same
-     evening, see Ciné Pierro's roadmap); OK plays one as « Sur la TV » does, Disney+ again draws three more. Lumen web only for now:
-     Lumen Native has no films or player yet. Built against a fake answer first.
    - "Soirée ciné" on Prime Video: one press dims the living-room lights, sets the Sonos and the picture mode, and opens Films & séries.
      Needs a scene route in `lumen-recos` (the HA token stays on the server), so its server part goes in Ciné Pierro's roadmap once
      chosen. It acts in the house: try it at home. Medium cost.

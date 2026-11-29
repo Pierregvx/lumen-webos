@@ -41,10 +41,10 @@ class FakeTV(unittest.TestCase):
 	def binds(self):
 		with open(self.file) as f: return json.load(f)
 
-	def test_repo_file_matches_the_tv_but_for_source(self):
+	def test_repo_file_matches_the_tv_but_for_source_and_disney(self):
 		code, out, _ = run('--root', self.root, 'plan')
 		self.assertEqual(code, 0)
-		self.assertEqual(out.strip().splitlines(), ["SOURCE       241   LG's own  ->  open Lumen (inputs)"])
+		self.assertEqual(out.strip().splitlines(), ["SOURCE       241   LG's own  ->  open Lumen (inputs)", "DISNEYPLUS   1042  nothing  ->  open Lumen (tonight)"])
 		self.assertEqual(self.binds(), TV_NOW, 'plan never writes')
 
 	def test_apply_needs_yes(self):
