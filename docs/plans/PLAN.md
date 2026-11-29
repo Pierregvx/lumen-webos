@@ -55,6 +55,10 @@ server made from the contract's examples, built in from the draft folder; not on
       numbered sheet in Chromium (the right tile, kept inside the screen at the ends); `npm --prefix app test` covers the tile maths. Check
       on the TV: the picture comes within a press or two (one sheet, about 1 MB, covers 16 minutes), nothing stutters while jumping, and
       a long film jumped from end to end does not make the TV's browser short of memory (one sheet is about 25 MB decoded).
+      2026-11-29: installed on the TV (2.2.0, 2026-11-28) but no picture showed: what played was always a copy on the quiet disk
+      (prepared hours before; Jellyfin draws pictures at night, so a copy has none yet), and Lumen asked the copy only. A copy now takes
+      its original's pictures (`picturesOf`, the same file byte for byte), as Ciné Pierro's page already did. Check with the next episode
+      of a series that is « Prêt, sans bruit ».
 - [ ] Subtitles while they are taken out of a big file (2026-11-15, branch `claude/subs-live-tv` for the TV, `claude/subs-live` on `main`; Ciné Pierro's roadmap has the steps) **(verify)**: the first time a subtitle of a
       big file is asked for, the server's Jellyfin reads the whole file before it answers (minutes). With a plugin that has the
       `subtitles()` hook (Ciné Pierro, feature `subs-live`), the player shows the cues already out, asks again every 15 s, and shows

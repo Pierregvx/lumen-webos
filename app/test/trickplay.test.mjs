@@ -2,14 +2,15 @@
 // 10 × 10 a sheet, a picture every 10 s). Run: npm --prefix app test (Node 22.6 or later).
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {pickTrickplay, tileAt, sheetUrl, tileStyle} from '../src/lib/trickplay.ts';
+import {pickTrickplay, picturesOf, tileAt, sheetUrl, tileStyle} from '../src/lib/trickplay.ts';
 
 const field = {src1: {320: {Width: 320, Height: 192, TileWidth: 10, TileHeight: 10, ThumbnailCount: 578, Interval: 10000, Bandwidth: 10092}}};
 const t = pickTrickplay(field, 'src1');
 
 test('reads Jellyfin\'s field', () => {
-	assert.deepEqual(t, {width: 320, height: 192, cols: 10, rows: 10, count: 578, interval: 10000});
+	assert.deepEqual(t, {width: 320, height: 192, cols: 10, rows: 10, count: 578, interval: 10000, source: 'src1'});
 	assert.deepEqual(pickTrickplay(field, 'other'), t, 'another source id falls back to the first');
+	assert.deepEqual(pickTrickplay(field, ''), t, 'no source id (the original of a copy): the first');
 	assert.equal(pickTrickplay(undefined, 'src1'), null);
 	assert.equal(pickTrickplay({}, 'src1'), null);
 	assert.equal(pickTrickplay({src1: {320: {Width: 320}}}, 'src1'), null, 'malformed');
@@ -35,4 +36,17 @@ test('the sheet\'s address and the tile\'s style', () => {
 	assert.equal(st.height, '240px');
 	assert.equal(st.backgroundSize, '4000px auto');
 	assert.equal(st.backgroundPosition, '-800px -240px');
+});
+
+test('a copy on the quiet disk with no pictures yet shows its original\'s', async () => {
+	// as on 2026-11-29: the copy of BoJack S01E10 made at 18:00 had none, the original (the same file) had its 154
+	const jf = {copy: {}, orig: {orig: field.src1}, both: {both: field.src1}};
+	const asked = [];
+	const fieldOf = (id) => { asked.push(id); return id === 'down' ? Promise.reject(new Error('Jellyfin 500')) : Promise.resolve(jf[id]); };
+	assert.deepEqual(await picturesOf(fieldOf, 'copy', 'copy', 'orig'), {...t, source: 'orig', itemId: 'orig'});
+	assert.deepEqual(asked, ['copy', 'orig']);
+	assert.equal((await picturesOf(fieldOf, 'both', 'both', 'orig')).itemId, 'both', 'the copy\'s own once Jellyfin made them');
+	assert.equal(await picturesOf(fieldOf, 'copy', 'copy'), null, 'not a copy: none');
+	assert.equal((await picturesOf(fieldOf, 'down', 'down', 'orig')).itemId, 'orig', 'the copy unanswered: the original');
+	assert.equal(await picturesOf(fieldOf, 'copy', 'copy', 'down'), null, 'neither');
 });

@@ -13,8 +13,8 @@ import {useOkPress} from '../hooks/useOkPress';
 import {useRealPointer} from '../hooks/useRealPointer';
 import {releaseVideo, setVideoHeldByPlayer} from '../lib/wallpaperVideo';
 import {imageUrl} from '../lib/jellyfin';
-import {episodeAfter, openStream, reportProgress, reportStart, reportStopped, trickplayOf, type Stream, type SubTrack} from '../lib/player';
-import {sheetUrl, tileAt, tileStyle, type Trickplay} from '../lib/trickplay';
+import {episodeAfter, openStream, reportProgress, reportStart, reportStopped, trickplayOf, type Pictures, type Stream, type SubTrack} from '../lib/player';
+import {sheetUrl, tileAt, tileStyle} from '../lib/trickplay';
 import {countdownStart, cueAt, inIntro, parseVtt, pickSubtitle, saveAudio, savedAudio, savedSubtitle, saveSubtitle, saveSubOffset, STILL_THERE_AFTER, subOffset, type Cue} from '../lib/playerLogic';
 import {loggedFetch} from '../lib/log';
 import {episodesOf, nextEpisode, type JellyfinServer, type MediaItem} from '../lib/jellyfin';
@@ -95,7 +95,7 @@ export function Player ({server, item, active, onClose, onFallback}: Props) {
 	const [button, setButton] = useState(0);
 	const [jump, setJump] = useState(0);
 	/** Jellyfin's pictures of the title (lib/trickplay.ts), shown over the bar while a jump is pending; null: the time alone */
-	const [trick, setTrick] = useState<Trickplay | null>(null);
+	const [trick, setTrick] = useState<Pictures | null>(null);
 	const [menu, setMenu] = useState<number | null>(null);
 	/** the episode list, while it is open */
 	const [picker, setPicker] = useState<Picker | null>(null);
@@ -387,7 +387,7 @@ export function Player ({server, item, active, onClose, onFallback}: Props) {
 		trickplayOf(server, stream).then((t) => {
 			if (!live || !t) return;
 			setTrick(t);
-			new Image().src = sheetUrl(server, stream.itemId, stream.mediaSourceId, t, tileAt(t, stream.startTicks / 1e7).sheet);
+			new Image().src = sheetUrl(server, t.itemId, t.source, t, tileAt(t, stream.startTicks / 1e7).sheet);
 		});
 		return () => { live = false; };
 	}, [stream]);
@@ -663,7 +663,7 @@ export function Player ({server, item, active, onClose, onFallback}: Props) {
 				<div class="player__seek" onMouseEnter={() => { overSeek.current = true; }} onMouseLeave={() => { overSeek.current = false; }} onClick={(e) => { e.stopPropagation(); wake(); once(() => seekTo(e)); }}>
 					{jump !== 0 && trick && stream && duration > 0 && (() => {
 						const tile = tileAt(trick, shown);
-						const st = tileStyle(trick, tile, sheetUrl(server, stream.itemId, stream.mediaSourceId, trick, tile.sheet), THUMB_SCALE);
+						const st = tileStyle(trick, tile, sheetUrl(server, trick.itemId, trick.source, trick, tile.sheet), THUMB_SCALE);
 						const half = Math.round((trick.width * THUMB_SCALE) / 2);
 						return <div class="player__thumb" style={{...st, left: `min(max(${half}px, ${(shown / duration) * 100}%), calc(100% - ${half}px))`}} />;
 					})()}
