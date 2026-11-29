@@ -724,6 +724,22 @@ impl ControlCenter {
         self.closing
     }
 
+    /// The remote's Source button pressed again while the Inputs panel is open: the next input, and round from the last to the
+    /// first, as LG's own list does. False when this is not the Inputs panel.
+    pub fn next_input(&mut self, now: u32, focus_ms: f32) -> bool {
+        if !matches!(self.kind, Kind::Inputs(_)) || self.closing {
+            return false;
+        }
+        self.settle(now);
+        let count = self.inputs.lock().ok().and_then(|l| l.as_ref().map(Vec::len)).unwrap_or(0);
+        if count > 0 {
+            self.input_index = (self.input_index + 1) % count;
+        }
+        self.bottom_down = None;
+        self.lift_focused(now, focus_ms);
+        true
+    }
+
     pub fn closed(&self, now: u32) -> bool {
         self.closing && !self.grow.busy(now)
     }
@@ -1141,5 +1157,20 @@ mod tests {
         assert_eq!(press(&mut p, &[Key::Down], 5000), Outcome::Stay);
         assert_eq!(press(&mut p, &[Key::Down], 5100), Outcome::CloseDown);
         assert_eq!(press(&mut p, &[Key::Up, Key::Up], 9000), Outcome::Close);
+    }
+
+    #[test]
+    fn the_source_button_moves_down_the_inputs_and_round() {
+        let mut p = ControlCenter::fresh(Kind::Inputs(Vec::new()), "auto", 0);
+        *p.inputs.lock().unwrap() = Some(vec![
+            Input { app_id: "com.webos.app.livetv".into(), label: "Live TV".into(), icon: "tv.png".into() },
+            Input { app_id: "com.webos.app.hdmi1".into(), label: "Chromecast".into(), icon: "HDMI_1.png".into() },
+        ]);
+        assert!(p.next_input(0, 100.0));
+        assert_eq!(press(&mut p, &[Key::Ok], 500), Outcome::Open("com.webos.app.hdmi1".into()));
+        assert!(p.next_input(1000, 100.0));
+        assert_eq!(press(&mut p, &[Key::Ok], 1500), Outcome::Open("com.webos.app.livetv".into()));
+        let mut c = ControlCenter::fresh(Kind::Controls, "auto", 0);
+        assert!(!c.next_input(0, 100.0));
     }
 }

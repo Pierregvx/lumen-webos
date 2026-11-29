@@ -996,6 +996,18 @@ impl App {
                 }
                 self.redraw = true;
             }
+            // the remote's Source button, rebound with LG Input Hook (tools/tv/remote.py): the Inputs panel, and the next input
+            // each time it is pressed again
+            Some("inputs") => {
+                self.screen = None;
+                let now = ticks();
+                let focus_ms = self.draw.look.focus_ms;
+                let moved = self.panel.as_mut().is_some_and(|panel| panel.next_input(now, focus_ms));
+                if !moved {
+                    self.open_panel(control_center::Kind::Inputs(self.settings.source_ids.clone()));
+                }
+                self.redraw = true;
+            }
             Some("ambient") => self.open_saver(),
             Some("guide") if self.settings.live_tv_row && !self.over_live_tv => {
                 self.screen = None;
