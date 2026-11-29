@@ -35,6 +35,8 @@ import {cachedPicks, markPickRequested, picks as aiPicks, recoServer, sendRating
 import {catalog as pluginCatalog, catalogName, library as pluginLibrary, plugins, usePlugins} from '../plugins';
 import type {ActionResult, Chip, ChoiceSpec, FormSpec, Page, PageAction, PageRef, RequestFacts, RequestOffer, RequestOptions, Row, Tile, TitleRef} from '../plugins/api';
 import {ChoicePanel} from '../components/ChoicePanel';
+import {leftLine} from '../lib/left';
+import {onMinute} from '../lib/minute';
 import {FormPanel} from '../components/FormPanel';
 
 export type MediaTab = 'library' | 'discover' | 'search';
@@ -750,6 +752,9 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 		if (on.offsetLeft < row.scrollLeft + 20) row.scrollLeft = Math.max(0, on.offsetLeft - 20);
 		else if (on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth - 20) row.scrollLeft = on.offsetLeft + on.offsetWidth - row.clientWidth + 20;
 	}, [zone, button, buttons]);
+	// « fin à 22 h 00 » follows the clock while the screen shows
+	const [, setMinute] = useState(0);
+	useEffect(() => (active ? onMinute(() => setMinute((n) => n + 1)) : undefined), [active]);
 	// the hero picture: the new one fades in over the last one; a title with no picture clears it, so it never shows the one before's
 	const heroUrl = hero && hero.backdropUrl || '';
 	const [pictures, setPictures] = useState({now: '', under: ''});
@@ -757,7 +762,10 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 	const under = pictures.under;
 
 	const release = hero ? hero.date || (heroMore ? heroMore.release : undefined) : undefined;
-	const meta = hero ? [hero.jf && hero.jf.type === 'Episode' ? hero.jf.subtitle : '', hero.year, hero.minutes ? `${Math.floor(hero.minutes / 60) ? Math.floor(hero.minutes / 60) + ' h ' : ''}${hero.minutes % 60} min` : '',
+	// a title begun says what is left and when it would end, in place of its length (redrawn each minute, onMinute above)
+	const left = hero && hero.jf ? leftLine(hero.jf) : '';
+	const meta = hero ? [hero.jf && hero.jf.type === 'Episode' ? hero.jf.subtitle : '', hero.year,
+		left || (hero.minutes ? `${Math.floor(hero.minutes / 60) ? Math.floor(hero.minutes / 60) + ' h ' : ''}${hero.minutes % 60} min` : ''),
 		hero.genres.slice(0, 2).join(', '), hero.rating ? `★ ${hero.rating.toFixed(1)}` : '', hero.sr ? tr(hero.sr.type === 'tv' ? 'Series' : 'Film') : '',
 		release ? `${tr('Out on')} ${longDate(release)}` : ''].filter(Boolean).join(' · ') : '';
 	/** « ★ Already rated : 8 / 10 » under the facts */

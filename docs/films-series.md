@@ -36,7 +36,9 @@ signs Lumen out and the row goes.
 ## The Films & series screen
 
 Three tabs (Library, Discover, Search; Discover only with Seerr set up). The focused title fills the screen behind the rows a moment after
-the focus stops, with its year, length, genres, rating and summary, and its buttons.
+the focus stops, with its year, length, genres, rating and summary, and its buttons. A title begun says what is left and when it would end
+in place of its length, « Reste 97 min · fin à 22 h 00 » (from Jellyfin's place and the title's length; the time follows the TV's clock,
+in French « 22 h 00 », and moves on each minute; `lib/left.ts`).
 
 Library opens on **Resume**: the home screen's Resume row, Jellyfin's titles only (an episode shows its series, with "S2 E4 · Its title"
 first in the facts). Every title has a **Rate** button among its buttons, as Ciné Pierro's title sheet: ☆ Rate, or ★ 8/10 once rated. It
@@ -114,6 +116,7 @@ picture is on the TV's video plane behind the page, so the page goes transparent
 the video wallpaper pauses.
 
 - **Bar**: any key shows title, episode, progress, time, **Pause**, **Subtitles**, **Episodes**, **Next episode**; it hides 4 s after the last key.
+  The time left is followed by when the title would end (« −1:12:00 · fin à 22 h 00 »; not in its last minute).
 - **Episodes** (a series): the series' episodes over the picture, opened on the season and the episode playing. The seasons are pills
   (Up reaches them, Left/Right changes the season), then the season's episodes as cards along one row: the episode's own picture
   (its Primary, a still; the series' Thumb when it has none), a white bar for how far it was watched, "3. Its name", then "Playing ·
