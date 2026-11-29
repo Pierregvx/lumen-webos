@@ -243,6 +243,7 @@ export function App () {
 	setClockMode(config.clockFormat);
 	// a cold start draws what the last launch showed (lib/boot.ts); the TV is asked again once the first frame is up
 	const [apps, setApps] = useState<AppEntry[]>(() => cachedApps(config.useHomebrew, config.showAllApps) || []);
+	const [inputsAsks, setInputsAsks] = useState(0);
 	const [inputs, setInputs] = useState<InputSource[]>(() => (isWebOS() && readCache<InputSource[]>(INPUTS_CACHE_KEY)) || []);
 	const [toast, setToast] = useState<ToastMessage | null>(null);
 	const [controls, setControls] = useState(false);
@@ -376,6 +377,9 @@ export function App () {
 				if (document.hidden || Date.now() - shownAt.current < FROM_APP_MS) { saverFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(true); }
 				else setControls((open) => !open);
 			}
+			// {"view":"inputs"} is the remote's Source button, rebound with LG Input Hook (tools/tv/remote.py): the home screen with its Inputs panel
+			// open; pressed again while it is open, the next input (Home moves the focus down the list)
+			if (p.view === 'inputs') { saverFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); setInputsAsks((n) => n + 1); }
 			// a plain relaunch is the remote's Home button: back to the home screen from Settings, the Guide, the screensaver or Control Center
 			if (!p.view) { saverFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); }
 		};
@@ -1674,7 +1678,7 @@ export function App () {
 	return (
 		<>
 			{/* Home stays mounted under Settings so it keeps its focus position. */}
-			<Home rows={rows} tiles={TILES_FOR[firstRow] || TILES_FOR[6]} perRow={firstRow} topItems={TOP_ITEMS} inputs={shownInputs.map(inputTile)} active={screen === 'home' && !controls && !toRateNow && !watching} onActivate={onActivate} showPeriod={config.showAmPm} onEdit={onEdit} folders={folderMap} weather={weather} weatherLine={config.showWeather && !(config.homeForecast && config.homeForecastSize === 'large')} forecast={config.homeForecast ? config.homeForecastSize as 'small' | 'large' : undefined} dockHide={config.dockHide} dockDim={config.dockDim} captions={config.wallpaperCaptions} focusRow={focusRow} resumePicture={config.resumePicture} />
+			<Home rows={rows} tiles={TILES_FOR[firstRow] || TILES_FOR[6]} perRow={firstRow} topItems={TOP_ITEMS} inputs={shownInputs.map(inputTile)} openInputs={inputsAsks} active={screen === 'home' && !controls && !toRateNow && !watching} onActivate={onActivate} showPeriod={config.showAmPm} onEdit={onEdit} folders={folderMap} weather={weather} weatherLine={config.showWeather && !(config.homeForecast && config.homeForecastSize === 'large')} forecast={config.homeForecast ? config.homeForecastSize as 'small' | 'large' : undefined} dockHide={config.dockHide} dockDim={config.dockDim} captions={config.wallpaperCaptions} focusRow={focusRow} resumePicture={config.resumePicture} />
 			{screen === 'ambient' && <Ambient show={config.saverShow} source={config.ambient} pictures={config.wallpaperPicks} seconds={config.ambientSeconds} backlight={AMBIENT_BACKLIGHT[config.ambientBrightness]} weather={weather} weatherLine={config.showWeather && !(config.saverForecast && config.saverForecastSize === 'large')} forecast={config.saverForecast ? config.saverForecastSize as 'small' | 'large' : undefined} showPeriod={config.showAmPm} print={config.ambientPrint} opening={ambientOpening.current} onExit={leaveAmbient} />}
 			{screen === 'guide' && <Guide key={guideOpens} channels={live.channels} groups={live.groups} category={live.category} onCategory={live.setCategory} listings={live.listings} logos={live.logos} now={live.now} schedule={live.schedule} pending={live.pending} full={config.guideFull} preview={__LUMEN_DEV__ && config.guidePreview} sound={config.guideSound} onMode={(full) => { if (configRef.current.guideFull !== full) updateConfig({...configRef.current, guideFull: full}); }} active={!controls && !watching} onOpen={watchChannel} inRow={inRow} onPin={pinChannel} browse={live.browse} onClose={() => setScreen('home')} />}
 			{playing && media.jellyfin && <Player key={playRun} server={media.jellyfin} item={playing} active={!controls} onToast={showToast}

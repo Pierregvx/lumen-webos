@@ -1,4 +1,4 @@
-// Launch parameters: {"view":"recent"} opens Lumen on its Recent row, {"view":"guide"} on the Guide and {"view":"controls"} with Control Center open (buttons
+// Launch parameters: {"view":"recent"} opens Lumen on its Recent row, {"view":"guide"} on the Guide and {"view":"controls"} with Control Center open, {"view":"inputs"} with the Inputs panel open (buttons
 // rebound with LG Input Hook); {"play":{"id":"<32 hex>","ticks":<int>}} plays a Jellyfin item from that position (Ciné Pierro's "Sur la TV", through
 // lumen-play.sh on the TV). watch.sh opens the screensaver with {"view":"ambient","from":"<app id>"}, the app it came up over. webOS hands them over
 // in webOSSystem.launchParams (PalmSystem on older firmware) on a cold start and in a webOSRelaunch event when Lumen is already running. Untested on webOS 25 (PLAN Phase 2).

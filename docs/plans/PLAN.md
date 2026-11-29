@@ -48,6 +48,11 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] The Source button opens Lumen's Inputs panel (2026-11-29, branch `claude/remote-keys`, `docs/remote.md`) **(verify)**: not on the
+      TV yet. First install a build with `{"view":"inputs"}` (from the Mac, `deploy:home`), then, with the owner's agreement,
+      `tools/tv/remote.py apply --yes --label source-inputs`. Check: Source from another app, an HDMI input and Lumen opens the home
+      screen with the Inputs panel; each next press moves one input down (and round); OK switches; Back closes; Input held down still
+      opens LG's Input Hub (the way back if the panel fails). Undo: `remote.py restore keybinds.json.bak-avant-source-inputs --yes`.
 - [ ] The picture of the moment a jump aims at (2026-11-28, branch `claude/seek-pictures-tv`, on top of `claude/subs-live-tv`) **(verify)**:
       Left/Right (10 s, held 30 s) and the remote's ⏩/⏪ show, over the progress line at the place aimed at, Jellyfin's trickplay picture
       of that moment (`app/src/lib/trickplay.ts`: the sheet `/Videos/{id}/Trickplay/320/{n}.jpg` as a background, moved with
@@ -356,8 +361,9 @@ Add new items here, with the branch and what to check. Delete an item once Sam h
       along the row (`docs/research/frame-rate.md` > The Resume row).
 
 ### Spikes (yes/no answers, noted in `docs/research/spikes.md`)
-- [ ] Recents button: rebind it with Input Hook to launch Lumen with `{"view":"recent"}`.
-- [ ] Colour buttons: which does this remote have, and which key codes reach the app? (Gates the colour-button idea in Later.)
+- [ ] The MR24's buttons with no code yet (123, the microphone, and a Recents or colour key if it has one): press each once, then
+      `tools/tv/remote.py history` names the new codes. Fill the table in `docs/remote.md`. (Colour buttons and Recents were spikes for
+      the older remote; the MR24 sent none of them in the 2026-11-29 history.)
 - [ ] `https://sylvan.apple.com/` videos play directly (then the plain HTTP fallback in `lib/wallpaperVideo.ts` goes).
 - [ ] `hosts-extra`: capture what this TV calls (LG ads and tracking) and fill it in. It is empty now.
 
@@ -396,12 +402,22 @@ In rough order of value:
 1. Picture and sound mode per app (root; `watch.sh` already knows which app is in front).
 2. YouTube subscriptions row (YouTube Data API, TV sign-in with a code), opening videos in youtube-webos with its `contentTarget` launch
    parameter (`{"contentTarget":"v=<id>"}` is documented; `target` is not).
-3. Long-press shortcuts per app (for example YouTube: Subscriptions, Search).
-4. Bedtime button: lower backlight, Eye Comfort and sleep timer together (all three work as root).
-5. Colour buttons (if the spike finds any reach the app): Settings > Remote, an action per button (open an app, Control Center, screen off,
-   sleep timer, picture mode, screensaver, nothing). Optionally Input Hook mappings so they work inside other apps too.
-6. Auto-switch to an HDMI input when its device turns on; power off when idle.
-7. One language on screen: French everywhere but names (the subtitle menu mixes English and French, seen 2026-11-10).
+3. Remote buttons (`docs/remote.md`, ideas of 2026-11-29; each is one line in `tools/tv/remote-binds.json` plus what it opens).
+   Free now: Prime Video (a copy of the gear) and Disney+ (nothing).
+   - Film roulette on Disney+: Lumen opens one unwatched film of the library, picked at random, on its page (Play, or Back and press
+     again). Lumen screen only, `{"view":"roulette"}`; no risk to the TV. Medium cost.
+   - "Soirée ciné" on Prime Video: one press dims the living-room lights, sets the Sonos and the picture mode, and opens Films & séries.
+     Needs a scene route in `lumen-recos` (the HA token stays on the server), so its server part goes in Ciné Pierro's roadmap once
+     chosen. It acts in the house: try it at home. Medium cost.
+   - Bedtime on a long-unused key: lower backlight, Eye Comfort and sleep timer together (all three work as root).
+   - A button that means something else per app, as `watch.sh` already does for GUIDE (for example Prime Video = Skip intro in Lumen's
+     player, Control Center elsewhere). Medium cost, the binds rewritten as the app in front changes.
+   - Long press: Input Hook has none (only Input held down has its own code). A root daemon timing presses on `/dev/input` would add it,
+     at the cost of a delay on every press of that button. High cost; only if a short press runs out.
+   - Not touched: the microphone (LG's and YouTube's voice search), Back, OK, the arrows and Power (`remote.py` refuses them).
+4. Settings > Remote in Lumen: an action per button, written through `lib/root.ts`, once the binds above have settled.
+5. Auto-switch to an HDMI input when its device turns on; power off when idle.
+6. One language on screen: French everywhere but names (the subtitle menu mixes English and French, seen 2026-11-10).
 
 ## Parked
 
