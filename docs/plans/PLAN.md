@@ -48,6 +48,14 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] Lumen Native: Control Center's Home row (2026-11-29, branch `native/cc-home`) **(verify)**: as in the web Lumen, under the backlight
+      bar, the living-room lights, the speaker's volume (Left/Right on the bar, sent 300 ms after the last press) and play/pause, with the
+      air on one line under them (`native/lumen/src/home_assistant.rs`). The web Lumen writes the picks server's address to
+      `/var/lib/homehook/recos-server.json` (`{"url": …}`, no token) once a launch and when it is changed in Settings; the native one
+      copies it when it starts, returns and opens Control Center, then asks the server on a thread of its own. Seen in `host-shot.sh`
+      against a fake server (`LUMEN_HOME=1`, `fixtures/home.json`); never sent to the real one. Check on the TV, someone at home: after
+      the web Lumen has run once, the file holds the address; the row shows in the native Control Center; each press shows at once, then
+      the state the server sends back; with the address cleared, Control Center opens as before, with no row.
 - [ ] The picture of the moment a jump aims at (2026-11-28, branch `claude/seek-pictures-tv`, on top of `claude/subs-live-tv`) **(verify)**:
       Left/Right (10 s, held 30 s) and the remote's ⏩/⏪ show, over the progress line at the place aimed at, Jellyfin's trickplay picture
       of that moment (`app/src/lib/trickplay.ts`: the sheet `/Videos/{id}/Trickplay/320/{n}.jpg` as a background, moved with
