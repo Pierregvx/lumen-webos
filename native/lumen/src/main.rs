@@ -14,6 +14,7 @@ mod films;
 mod gfx;
 mod guide;
 mod home;
+mod home_assistant;
 mod lab;
 mod live;
 mod livetv;
@@ -395,6 +396,7 @@ impl App {
         self.fetch_a_wallpaper_if_wanted();
         self.ask_for_weather();
         self.read_open_apps();
+        home_assistant::refresh();
     }
 
     fn read_open_apps(&self) {
