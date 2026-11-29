@@ -24,6 +24,8 @@ A push to `main` publishes a Channel release, and a Channel update replaces the 
 
 `/var/lib/homehook/lumen.log` is on the TV, and only ssh can read it. The app cannot read it. Use `grep ' boot ' … | tail -3`, `grep guide … | tail`, or `grep ' nav ' …`. `docs/research/startup-perf.md` explains the boot line.
 
+`/var/lib/homehook/mem.log` gets one line a minute from watch.sh: the memory manager's level and usable MB, free memory, swap, load, and each running app as id=RSS+swap MB. The first line after a boot also gives why the TV last powered off and on (`cpuAbnormal` with `OFF_BY_NO_POLLING` is the watchdog reset of a hung TV). It survives a reboot; the TV's own logs in `/var/log` do not. Read it first when the TV restarts on its own, or to see which app in the background holds the memory.
+
 ## DevTools: eval, CSS, screenshots, keys
 
 WebAppMgr serves Chrome DevTools on the TV's `127.0.0.1:9998`. Open the tunnel once a session:
