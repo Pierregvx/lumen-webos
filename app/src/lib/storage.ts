@@ -159,7 +159,7 @@ export const DEFAULT_CONFIG: UserConfig = {
 	showAmPm: true,
 	language: 'auto',
 	darkMode: 'on',
-	dockHide: 'down',
+	dockHide: 'off',
 	resumePicture: 'normal',
 	videoClip: '',
 	videoPlaces: [],
@@ -247,7 +247,8 @@ export function parseConfig (raw: string): UserConfig {
 		wallpaper: typeof parsed.wallpaper === 'string' ? parsed.wallpaper : DEFAULT_CONFIG.wallpaper,
 		...wallpaperFields(parsed),
 		showAmPm: parsed.showAmPm !== false,
-		dockHide: parsed.dockHide === 'off' || parsed.dockHide === 'idle' || parsed.dockHide === 'both' ? parsed.dockHide : 'down',
+		// Down on the last row no longer hides the dock (a Down too many left an empty screen and a lost key): a saved 'both' keeps the idle part
+		dockHide: parsed.dockHide === 'idle' || parsed.dockHide === 'both' ? 'idle' : 'off',
 		resumePicture: parsed.resumePicture === 'off' || parsed.resumePicture === 'quick' ? parsed.resumePicture : 'normal',
 		darkMode: parsed.darkMode === 'auto' ? 'auto' : parsed.darkMode === 'off' ? 'off' : 'on',
 		videoClip: typeof parsed.videoClip === 'string' ? parsed.videoClip : '',
