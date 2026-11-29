@@ -93,7 +93,7 @@ pub fn listed(launch_points: &Value, known: &[Known]) -> Vec<App> {
             Some(App { id: id.into(), title: known.map_or_else(|| without_tagline(title).to_string(), |k| k.title.clone()), icon, color: known.and_then(|k| k.color) })
         })
         .collect();
-    with_builtins(installed)
+    with_builtins(crate::films::with_tile(installed))
 }
 
 pub fn in_order(apps: &[App], ids: &[String]) -> Vec<App> {

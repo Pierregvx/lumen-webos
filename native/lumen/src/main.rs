@@ -10,6 +10,7 @@ mod control_center;
 mod dock;
 mod draw;
 mod ffi;
+mod films;
 mod gfx;
 mod guide;
 mod home;
@@ -483,6 +484,7 @@ impl App {
     fn act(&mut self, action: Action) {
         match action {
             Action::Open(id) if id == apps::SETTINGS_TILE => self.open_settings(),
+            Action::Open(id) if id == films::TILE => films::open(),
             Action::Open(id) if id == apps::INPUTS_TILE => self.open_panel(control_center::Kind::Inputs(self.settings.source_ids.clone())),
             Action::Open(id) => self.open(id),
             Action::Guide => self.open_guide(self.settings.guide_full),
