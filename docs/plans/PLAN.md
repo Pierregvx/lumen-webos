@@ -48,6 +48,17 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] Lumen Native's Resume row (2026-11-29, branch `native/resume-row`) **(verify)**: the web Lumen writes the titles in progress (its
+      Resume row, through Ciné Pierro's plugin when it is on) to `/var/lib/homehook/resume.json` each time it reads them: on a start, each
+      time it comes to the front, and 3 s after it goes to the back (`app/src/hooks/useMedia.ts`, `shareResume`). Lumen Native copies it on
+      a start and each time it comes to the front (`native/lumen/src/resume.rs`), draws the row under the apps and above Live TV, fetches
+      each title's picture from Jellyfin into its store, and OK opens the web Lumen with `{"play":{"id","ticks"}}`, which plays the title
+      where it was left. A moment after the focus rests on a title, its picture (with the web's shade) takes the wallpaper's place, after
+      the web's Settings > Home Screen > Resume picture (Off, Quick 300 ms, Normal 700 ms). Seen on the NAS only (`host-shot.sh`,
+      `shots/home-resume.png`, from `fixtures/resume.json`). Check on the TV: the row is there once the web Lumen has run once with
+      Jellyfin signed in; the pictures come; OK plays the title in the web Lumen from its place; after a film and Home, the row shows the
+      new place (the web's re-read 3 s after it goes to the back has to land before Lumen Native copies the file); moving along the row
+      keeps every frame with the picture on.
 - [ ] The picture of the moment a jump aims at (2026-11-28, branch `claude/seek-pictures-tv`, on top of `claude/subs-live-tv`) **(verify)**:
       Left/Right (10 s, held 30 s) and the remote's ⏩/⏪ show, over the progress line at the place aimed at, Jellyfin's trickplay picture
       of that moment (`app/src/lib/trickplay.ts`: the sheet `/Videos/{id}/Trickplay/320/{n}.jpg` as a background, moved with

@@ -1,0 +1,5 @@
+{"version":1,"items":[
+{"id":"0123456789abcdef0123456789abcdef","title":"The Long Road","subtitle":"S2 E4 · Crossing","progress":0.42,"ticks":18000000000,"image":"http://jellyfin.invalid/Items/0123456789abcdef0123456789abcdef/Images/Thumb?fillWidth=640&quality=80","backdrop":"http://jellyfin.invalid/Items/0123456789abcdef0123456789abcdef/Images/Backdrop?fillWidth=1280&quality=80"},
+{"id":"fedcba9876543210fedcba9876543210","title":"Harbour Lights","subtitle":"2024","progress":0.8,"ticks":52000000000,"image":"http://jellyfin.invalid/Items/fedcba9876543210fedcba9876543210/Images/Thumb?fillWidth=640&quality=80","backdrop":"http://jellyfin.invalid/Items/fedcba9876543210fedcba9876543210/Images/Backdrop?fillWidth=1280&quality=80"},
+{"id":"00112233445566778899aabbccddeeff","title":"A Quiet Winter","subtitle":"","progress":0.1,"ticks":3000000000}
+]}
