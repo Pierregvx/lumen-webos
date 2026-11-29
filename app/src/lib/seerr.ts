@@ -41,6 +41,8 @@ export interface SeerrTitle {
 	/** a library title's Jellyfin id */
 	jellyfinId?: string;
 	minutes?: number;
+	/** the title's lettering (a PNG with no background), a whole address: drawn in place of its name in the large picture */
+	logoUrl?: string;
 }
 
 /** A person in the cast: their TMDB id, which opens their page, and TMDB's w185 photo (2:3, as a poster). `job` is set for who made the title. */

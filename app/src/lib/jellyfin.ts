@@ -45,6 +45,10 @@ export interface MediaItem {
 	primaryOf?: string;
 	/** an episode's own picture (its Primary is a still from it, not a poster) */
 	stillOf?: string;
+	/** the item whose Logo (the title's lettering) stands for this one (an episode borrows its series'), when it has one */
+	logoOf?: string;
+	/** a plugin's lettering for it, a whole address: drawn in place of Jellyfin's Logo */
+	logoUrl?: string;
 }
 
 const SERVER_KEY = 'jellyfin-server';
@@ -148,7 +152,7 @@ interface RawItem {
 	ProviderIds?: Record<string, string>; RemoteTrailers?: {Url?: string}[]; Path?: string;
 	UserData?: {PlayedPercentage?: number; PlaybackPositionTicks?: number; LastPlayedDate?: string; Played?: boolean; UnplayedItemCount?: number};
 	ImageTags?: Record<string, string>; BackdropImageTags?: string[]; ParentBackdropItemId?: string; ParentBackdropImageTags?: string[];
-	ParentThumbItemId?: string; SeriesPrimaryImageTag?: string;
+	ParentThumbItemId?: string; SeriesPrimaryImageTag?: string; ParentLogoItemId?: string; ParentLogoImageTag?: string;
 }
 
 function youtubeId (trailers: RawItem['RemoteTrailers']): string | undefined {
@@ -188,7 +192,8 @@ function toItem (r: RawItem): MediaItem {
 		backdropOf: (r.BackdropImageTags || []).length ? r.Id : (r.ParentBackdropImageTags || []).length ? r.ParentBackdropItemId : undefined,
 		thumbOf: tags.Thumb ? r.Id : r.ParentThumbItemId,
 		primaryOf: episode && r.SeriesPrimaryImageTag ? r.SeriesId : tags.Primary ? r.Id : undefined,
-		stillOf: episode && tags.Primary ? r.Id : undefined
+		stillOf: episode && tags.Primary ? r.Id : undefined,
+		logoOf: tags.Logo ? r.Id : r.ParentLogoImageTag ? r.ParentLogoItemId : undefined
 	};
 }
 
@@ -197,7 +202,7 @@ function items (s: JellyfinServer, path: string): Promise<MediaItem[]> {
 		.then((r) => (Array.isArray(r) ? r : r.Items || []).map(toItem).filter((it) => !isCopy(it.path)));
 }
 
-const q = (s: JellyfinServer, more: string) => `userId=${s.userId}&fields=${FIELDS}&enableImageTypes=Primary,Backdrop,Thumb&imageTypeLimit=1&${more}`;
+const q = (s: JellyfinServer, more: string) => `userId=${s.userId}&fields=${FIELDS}&enableImageTypes=Primary,Backdrop,Thumb,Logo&imageTypeLimit=1&${more}`;
 
 /** Films and episodes in progress, then the next episode of each series being watched, most recently watched first, one per series.
  *  An episode goes when Jellyfin already counts it watched (it can keep a stop point after that), or once a later episode of its series was
@@ -296,8 +301,10 @@ export function nextEpisode (s: JellyfinServer, seriesId: string): Promise<Media
 }
 
 /** An image sized by the server. Empty when the item has none of that kind (the caller draws its colour and title instead). */
-/** `Still` is an episode's own picture, else its series' Thumb. */
-export function imageUrl (s: JellyfinServer, item: MediaItem, kind: 'Primary' | 'Backdrop' | 'Thumb' | 'Still', width: number): string {
+/** `Still` is an episode's own picture, else its series' Thumb. `Logo` is the title's lettering (a PNG with no background), a plugin's
+ *  whole address first. */
+export function imageUrl (s: JellyfinServer, item: MediaItem, kind: 'Primary' | 'Backdrop' | 'Thumb' | 'Still' | 'Logo', width: number): string {
+	if (kind === 'Logo') return item.logoUrl || (item.logoOf ? `${s.url}/Items/${item.logoOf}/Images/Logo?maxWidth=${width}&quality=90` : '');
 	if (kind === 'Still') return item.stillOf ? `${s.url}/Items/${item.stillOf}/Images/Primary?fillWidth=${width}&quality=80` : imageUrl(s, item, 'Thumb', width);
 	const of = kind === 'Backdrop' ? item.backdropOf : kind === 'Thumb' ? item.thumbOf || item.backdropOf : item.primaryOf;
 	if (!of) return '';

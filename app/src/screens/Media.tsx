@@ -44,6 +44,8 @@ export type MediaTab = 'library' | 'discover' | 'search';
 /** a title on a row: from the library (jf) or from Seerr (sr) */
 interface Entry {
 	key: string; title: string; reason?: string; posterUrl?: string; backdropUrl?: string; year?: number; minutes?: number; genres: string[]; rating?: number; overview?: string;
+	/** the title's lettering, drawn in place of its name in the large picture */
+	logoUrl?: string;
 	jf?: MediaItem; sr?: SeerrTitle;
 	/** a platform's logo, or an actor: OK opens their page */
 	brand?: Platform; person?: SeerrPerson;
@@ -103,11 +105,14 @@ const ROW_STEP = 420;
 const FOCUS_COL = 2;
 const GENRE_ROWS = 6;
 const HERO_AFTER_MS = 250;
+/** the lettering's width asked of Jellyfin: twice the widest it is drawn (theme/media.css, .media__wordmark) */
+const LOGO_WIDTH = 1280;
 const SEARCH_AFTER_MS = 400;
 
 const fromJellyfin = (s: JellyfinServer, it: MediaItem): Entry => ({
 	key: 'jf:' + it.id, title: it.title, posterUrl: imageUrl(s, it, 'Primary', 300) || undefined, backdropUrl: imageUrl(s, it, 'Backdrop', 1280) || (it.stillOf ? imageUrl(s, it, 'Still', 1280) : '') || undefined,
-	year: it.year, minutes: it.minutes, genres: it.genres, rating: it.rating, overview: it.overview, jf: it
+	year: it.year, minutes: it.minutes, genres: it.genres, rating: it.rating, overview: it.overview, jf: it,
+	logoUrl: imageUrl(s, it, 'Logo', LOGO_WIDTH) || undefined
 });
 /** A library title's banner and bar: a film or an episode prepared (or being copied), a series with episodes ready, and how far through. */
 function quietOf (e: Entry): {quiet?: string; quietBusy?: boolean; progress?: number} {
@@ -124,7 +129,7 @@ function quietOf (e: Entry): {quiet?: string; quietBusy?: boolean; progress?: nu
 
 const fromSeerr = (t: SeerrTitle): Entry => ({
 	key: 'sr:' + t.type + t.tmdbId, title: t.title, posterUrl: t.posterUrl, backdropUrl: t.backdropUrl, year: t.year, genres: [], rating: t.rating, overview: t.overview, sr: t,
-	reason: t.reason, date: t.release, minutes: t.minutes
+	reason: t.reason, date: t.release, minutes: t.minutes, logoUrl: t.logoUrl
 });
 const fromTile = (x: Tile): Entry => ({key: 'tl:' + x.key, title: x.name, posterUrl: x.image, backdropUrl: x.logo ? undefined : x.image, genres: [], tile: x});
 /** a plugin's rows as the screen's shelves */
@@ -760,6 +765,13 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 	const [pictures, setPictures] = useState({now: '', under: ''});
 	if (pictures.now !== heroUrl) setPictures({now: heroUrl, under: heroUrl ? pictures.now : ''});
 	const under = pictures.under;
+	// the title's lettering in place of its name (the catalog's record may bring one the row did not have); its name when there is none,
+	// or it does not load. It fades in once loaded (opacity only), in a box of one height, so nothing under it moves.
+	const wordmark = hero ? hero.logoUrl || (heroMore && heroMore.logoUrl) || '' : '';
+	const [logoState, setLogoState] = useState<{url: string; ok: boolean}>({url: '', ok: false});
+	const logoBroken = !!wordmark && logoState.url === wordmark && !logoState.ok;
+	const logoIn = !!wordmark && logoState.url === wordmark && logoState.ok;
+	const lettering = !!wordmark && !logoBroken;
 
 	const release = hero ? hero.date || (heroMore ? heroMore.release : undefined) : undefined;
 	// a title begun says what is left and when it would end, in place of its length (redrawn each minute, onMinute above)
@@ -809,12 +821,17 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 			{hero && (
 				<div class="media__info">
 					{place && place.logo && <img class="media__logo" src={place.logo} alt="" decoding="async" />}
-					<h1 class="media__title">{hero.title}</h1>
+					<h1 class={`media__title${lettering ? ' media__title--logo' : ''}`}>
+						{lettering
+							? <img key={wordmark} class={`media__wordmark${logoIn ? ' media__wordmark--in' : ''}`} src={wordmark} alt={hero.title} decoding="async"
+								onLoad={() => setLogoState({url: wordmark, ok: true})} onError={() => setLogoState({url: wordmark, ok: false})} />
+							: hero.title}
+					</h1>
 					{meta && <div class="media__meta">{meta}</div>}
 					{mineLine && <div class="media__mine">{mineLine}</div>}
 					{hero.reason && <div class="media__why">✦ {hero.reason}</div>}
 					{heroChips.length > 0 && <div class="media__chips">{heroChips.map((x) => <span key={x.text} class={`media-chip media-chip--${x.tone || 'none'}`}>{tr(x.text)}</span>)}</div>}
-					{hero.overview && <p class={`media__overview${heroChips.length || mineLine ? ' media__overview--short' : ''}`}>{hero.overview}</p>}
+					{hero.overview && <p class={`media__overview${heroChips.length || mineLine || lettering ? ' media__overview--short' : ''}`}>{hero.overview}</p>}
 					<div class="media__buttons">
 						{buttons.map((b, i) => (
 							<span key={String(b)} class={`media-btn${i === 0 && b !== 'status' ? ' media-btn--primary' : ''}${zone === 'buttons' && i === button ? ' media-btn--focused' : ''}`}
