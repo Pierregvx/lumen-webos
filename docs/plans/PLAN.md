@@ -367,6 +367,11 @@ the web app. Details and what was left out: the session report of 2026-11-29 (up
 - [ ] Control Center: All settings (LG's Settings app) in place of Restart (Sam `d272757`, two lines). The owner's taste: ask first.
 - [ ] Control Center sound output menu, TV speaker, Bluetooth, optical (fork spaceXrace, 2026-11-28/29, on Sam's 3.1.0). Worth a look
       next to the Sonos row only if the owner switches outputs.
+- [ ] Try Sam's Lumen Native 3.1.0 beside ours (installed 2026-11-29 from his release, SHA-256 checked, id `com.samrenfrew.lumen.native`,
+      titled « Home » in LG's app list; ours still owns Home and power-on). Before it, `/var/lib/homehook` and the boot hook were saved in
+      `/var/lib/homehook-backup/avant-native-2026-11-29.tgz`. In its Settings, do not use Old Lumen > Remove, TV scripts > Install, Home
+      button, power-on or Side apps: they replace our scripts or remove our Lumen. A setting changed in it rewrites our backup copy
+      `lumen-config.json` (it keeps the other keys). Done when the owner has said how it feels against ours.
 - [ ] Lumen Native and Lumen Overlay (Sam, 3.0 and 3.1): a native home (Rust) at a sixth of the memory, a Dock over apps on Home, one
       overlay app for the Guide, Quick Settings and the screensaver. Not mergeable: decide whether to follow it, as Ciné Pierro, the
       player and the plugins live in the web app.
