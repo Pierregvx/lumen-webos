@@ -248,6 +248,7 @@ impl App {
         self.show_apps();
         self.tick_clock();
         self.show_live();
+        self.load_resume();
     }
 
     fn show_wallpaper(&mut self) {
@@ -397,6 +398,7 @@ impl App {
         self.ask_for_weather();
         self.read_open_apps();
         home_assistant::refresh();
+        self.read_resume();
     }
 
     fn read_open_apps(&self) {
@@ -491,6 +493,7 @@ impl App {
             Action::Open(id) => self.open(id),
             Action::Guide => self.open_guide(self.settings.guide_full),
             Action::Channel(id) => self.watch(id),
+            Action::Resume(id) => self.play_resume(id),
             Action::Top("controls") => self.open_panel(control_center::Kind::Controls),
             Action::Top("inputs") => self.open_panel(control_center::Kind::Inputs(self.settings.source_ids.clone())),
             Action::Top("settings") => self.open_settings(),
@@ -868,6 +871,7 @@ impl App {
         if let Some(action) = self.home.key(&self.draw, key, ticks()) {
             self.act(action);
         }
+        self.resume_focus_moved();
     }
 
     fn pointer_moved(&mut self, x: i32, y: i32) {
@@ -1036,6 +1040,7 @@ impl App {
                 self.hidden = false;
                 self.redraw = true;
                 self.read_open_apps();
+                self.read_resume();
                 note!("shown");
             }
             _ => self.redraw = true,

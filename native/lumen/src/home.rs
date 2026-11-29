@@ -9,6 +9,9 @@ use crate::text::Shadow;
 use crate::weather::{self, Weather};
 use serde_json::{json, Value};
 
+#[path = "resume.rs"]
+pub mod resume;
+
 pub const COLS: usize = 6;
 const PLATE_MARGIN: f32 = 70.0;
 const TILE_MARGIN: f32 = 28.0;
@@ -174,6 +177,7 @@ pub enum Action {
     FolderOut(String),
     Guide,
     Channel(String),
+    Resume(String),
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -302,6 +306,7 @@ pub struct Home {
     pub preview_loading: Option<String>,
     live_offset: Anim,
     pub dock: bool,
+    resume: resume::Row,
 }
 
 pub fn place(index: usize, bar_count: usize, cols: usize) -> (usize, usize) {
@@ -544,6 +549,7 @@ impl Home {
             preview_loading: None,
             live_offset: Anim::still(0.0),
             dock: false,
+            resume: resume::Row::new(),
         }
     }
 
@@ -673,7 +679,7 @@ impl Home {
     }
 
     fn live_focused(&self) -> bool {
-        self.engaged && self.in_live && self.zone == Zone::Rows
+        self.engaged && self.in_live && !self.resume.on && self.zone == Zone::Rows
     }
 
     fn lower(&self) -> bool {
@@ -737,12 +743,13 @@ impl Home {
     }
 
     fn live_top(&self) -> f32 {
-        row_top(self.row_count()) + LIVE_TITLE_H
+        row_top(self.row_count()) + LIVE_TITLE_H + self.resume_height()
     }
 
     fn shift_for(&self, row: usize) -> f32 {
         if self.in_live {
-            (BAR_TILES_TOP - GRID_TOP).max(self.live_top() - GRID_BOTTOM + LIVE_BELOW)
+            let top = if self.resume.on { self.resume_top() } else { self.live_top() };
+            (BAR_TILES_TOP - GRID_TOP).max(top - GRID_BOTTOM + LIVE_BELOW)
         } else {
             lower_shift(row)
         }
@@ -762,6 +769,7 @@ impl Home {
             live.tile.focus.set(if live_shown && at == self.live_at { 1.0 } else { 0.0 });
         }
         self.live_offset.set(live_offset(self.live_at, self.live.len(), self.live_slot));
+        self.resume_settle();
         self.veil_fade.set(slid);
         self.drop.set(slid);
         self.place_rows();
@@ -805,6 +813,7 @@ impl Home {
         }
         let offset = live_offset(self.live_at, self.live.len(), self.live_slot);
         self.live_offset.go(offset, self.ms(look.scroll_ms), &EASE_SCROLL, now);
+        self.resume_animate(d, now);
         let (row, col) = self.place_of(self.focus);
         if row == 0 {
             self.shine_x.go(tile_centre(col), self.ms(look.scroll_ms), &EASE_SCROLL, now);
@@ -987,15 +996,11 @@ impl Home {
             };
         }
         if self.in_live {
-            return self.live_key(key);
+            return if self.resume.on { self.resume_key(key) } else { self.live_key(key) };
         }
         let row = self.place_of(self.focus).0;
         match key {
-            Key::Down if row + 1 == self.row_count() && !self.live.is_empty() => {
-                self.in_live = true;
-                self.live_at = self.place_of(self.focus).1.min(self.live.len() - 1);
-                self.focus_changed = true;
-            }
+            Key::Down if row + 1 == self.row_count() && !(self.live.is_empty() && self.resume.is_empty()) => self.into_lower_rows(),
             Key::Ok => return self.open_focused(),
             Key::Up if row == 0 => {
                 self.zone = Zone::Top;
@@ -1017,6 +1022,7 @@ impl Home {
         match key {
             Key::Left if self.live_at > 0 => self.live_at -= 1,
             Key::Right if self.live_at + 1 < self.live.len() => self.live_at += 1,
+            Key::Up if self.up_into_resume() => {}
             Key::Up => {
                 self.in_live = false;
                 self.focus = first_of(last_row, self.bar_count, self.cols) + self.live_at.min(row_len(last_row, self.tiles.len(), self.bar_count, self.cols).max(1) - 1);
@@ -1236,6 +1242,7 @@ impl Home {
             || self.tiles.iter().any(|t| t.focus.busy(now))
             || self.live.iter().any(|l| l.tile.focus.busy(now))
             || self.live_offset.busy(now)
+            || self.resume_moving(now)
             || self.preview_loading.is_some()
             || self.top_focus.iter().any(|a| a.busy(now))
             || (self.moving.is_some() && !self.reduce_motion)
@@ -1247,6 +1254,7 @@ impl Home {
         if self.engaged {
             match self.zone {
                 Zone::Top => focused.push(json!({"part": "pill", "label": TOP_ITEMS[self.top_index].1, "index": self.top_index, "in": "top"})),
+                Zone::Rows if self.in_live && self.resume.on => focused.extend(self.resume_where()),
                 Zone::Rows if self.in_live => {
                     if let Some(live) = self.live.get(self.live_at) {
                         focused.push(json!({"part": "tile", "label": live.tile.app.title, "id": live.shown.id, "index": self.live_at, "in": "Live TV"}));
@@ -1290,6 +1298,7 @@ impl Home {
     }
 
     pub fn hidden(&mut self, d: &mut Draw) {
+        self.resume_hidden(d);
         d.let_go(|key| !key.starts_with("icon:"));
     }
 
@@ -1344,7 +1353,7 @@ impl Home {
         p.set3(c"u_bg", tile.bg);
         p.set3(c"u_shadow", shadow);
         p.set1(c"u_focus", focus);
-        p.set1(c"u_wide", if tile.app.inside.is_some() || tile.app.id.starts_with(CHANNEL_PREFIX) { 1.0 } else { 0.0 });
+        p.set1(c"u_wide", if tile.app.inside.is_some() || tile.app.id.starts_with(CHANNEL_PREFIX) || tile.app.id.starts_with(resume::PREFIX) { 1.0 } else { 0.0 });
     }
 
     fn resting_tile(d: &mut Draw, tile: &mut Tile, icon: Tex, shade: f32) -> Tex {
@@ -1835,6 +1844,7 @@ impl Home {
                 Self::resting_tile(d, &mut live.tile, icon, shade);
             }
         }
+        self.resume_prepare(d, now);
         let (lens, gloss) = self.bar_plates(d);
 
         d.gfx.into_screen();
@@ -1868,6 +1878,7 @@ impl Home {
             glEnable(GL_BLEND);
             glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
         }
+        self.draw_resume_backdrop(d, now);
         let in_lab = self.lab.is_some();
         if !in_lab {
             self.draw_forecast(d, status_alpha);
@@ -1876,6 +1887,7 @@ impl Home {
         let focus_row = self.place_of(self.focus).0;
         let lifted = self.moving.as_ref().and_then(|id| self.tiles.iter().position(|t| &t.app.id == id));
         self.draw_live(d, now);
+        self.draw_resume(d, now);
         let rows = self.row_count();
         for row in (0..rows).rev() {
             if row == 0 && self.sharp.tex != 0 {
@@ -1959,7 +1971,7 @@ impl Home {
             self.live.push(LiveTile { shown: s, tile });
         }
         self.live_slot = slot;
-        if self.live.is_empty() && self.in_live {
+        if self.live.is_empty() && self.in_live && !self.resume.on {
             self.in_live = false;
             self.focus = first_of(self.row_count() - 1, self.bar_count, self.cols);
         }

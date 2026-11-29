@@ -25,8 +25,8 @@ const SETTINGS: Record<string, {category: string; values?: string[]}> = {
 	eyeComfortMode: {category: 'picture', values: ['on', 'off']}
 };
 
-/** Files under HOMEHOOK that Lumen may write or read. */
-const FILES = ['lumen-config.json', 'recent', 'immich.json', 'backlight-schedule', 'recos-server.json'] as const;
+/** Files under HOMEHOOK that Lumen may write or read. resume.json is the Resume row as Lumen Native draws it (hooks/useMedia.ts). */
+const FILES = ['lumen-config.json', 'recent', 'immich.json', 'backlight-schedule', 'recos-server.json', 'resume.json'] as const;
 export type HomehookFile = typeof FILES[number];
 const LOG = `${HOMEHOOK}/lumen.log`;
 const LOG_MAX_BYTES = 64 * 1024;
