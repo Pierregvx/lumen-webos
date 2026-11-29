@@ -24,7 +24,7 @@ pressed or changed. The binds are kept by name in `tools/tv/remote-binds.json` a
 | Home | 773 | Lumen | |
 | Settings (gear) | 139 | Lumen's Control Center | |
 | Guide | 362 | Lumen's Guide, the guide overlay in Live TV | watch.sh |
-| Input / Source | 241 | LG's input list | `remote-binds.json` asks for Lumen's Inputs panel (not on the TV yet) |
+| Input / Source | 241 | Lumen's Inputs panel (since 2026-11-29) | was LG's input list |
 | Input held down | 1023 | LG's Input Hub | kept as LG's, the way back to LG's list |
 | Netflix | 1037 | YouTube | Netflix was removed from the TV on 2026-11-27 |
 | Prime Video | 1038 | Lumen's Control Center | the same as the gear: free for something else |

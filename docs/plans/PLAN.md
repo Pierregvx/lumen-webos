@@ -48,11 +48,14 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
-- [ ] The Source button opens Lumen's Inputs panel (2026-11-29, branch `claude/remote-keys`, `docs/remote.md`) **(verify)**: not on the
-      TV yet. First install a build with `{"view":"inputs"}` (from the Mac, `deploy:home`), then, with the owner's agreement,
-      `tools/tv/remote.py apply --yes --label source-inputs`. Check: Source from another app, an HDMI input and Lumen opens the home
-      screen with the Inputs panel; each next press moves one input down (and round); OK switches; Back closes; Input held down still
-      opens LG's Input Hub (the way back if the panel fails). Undo: `remote.py restore keybinds.json.bak-avant-source-inputs --yes`.
+- [ ] The Source button opens Lumen's Inputs panel (2026-11-29, branch `claude/remote-keys`, `docs/remote.md`) **(verify)**: on the TV
+      since 2026-11-29 22:00, bound with `tools/tv/remote.py apply --label source-inputs`. The installed build is the Mac's
+      `tv-1128-seek-pictures`, which lacks the branch, so a stopgap script was added to it from the NAS: `assets/source-inputs.js`, loaded
+      by `index.html` (copy `index.html.bak-avant-source-inputs`); it opens the panel through the top bar's Inputs pill. Seen working in
+      the hidden page over DevTools (three presses: Live TV, Freebox, HDMI 2; Back closes). **Before the next `deploy:home`, merge
+      `claude/remote-keys` into the branch you build**, or Source only brings Lumen to the front. Check: Source from another app, an
+      HDMI input and Lumen; each next press moves one input down; OK switches; Back closes; Input held down still opens LG's Input Hub.
+      Undo: `remote.py restore keybinds.json.bak-avant-source-inputs --yes`.
 - [ ] The picture of the moment a jump aims at (2026-11-28, branch `claude/seek-pictures-tv`, on top of `claude/subs-live-tv`) **(verify)**:
       Left/Right (10 s, held 30 s) and the remote's ⏩/⏪ show, over the progress line at the place aimed at, Jellyfin's trickplay picture
       of that moment (`app/src/lib/trickplay.ts`: the sheet `/Videos/{id}/Trickplay/320/{n}.jpg` as a background, moved with
