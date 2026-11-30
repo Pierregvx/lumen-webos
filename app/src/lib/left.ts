@@ -12,10 +12,10 @@ export function minutesLeft (it: {minutes?: number; progress?: number; resumeTic
 	return Math.max(1, Math.round(it.minutes - done));
 }
 
-/** The time `ms` on the TV's clock, in French « 22 h 00 » (no-break spaces) when the clock is a 24-hour one */
+/** The time `ms` on the TV's clock, in French « 22 h 00 », « 4 h 47 » (no-break spaces, no leading zero) when the clock is a 24-hour one */
 export function endClock (ms: number): string {
 	const clock = clockText(ms);
-	return langLocale().slice(0, 2) === 'fr' && /^\d{1,2}:\d{2}$/.test(clock) ? clock.replace(':', ' h ') : clock;
+	return langLocale().slice(0, 2) === 'fr' && /^\d{1,2}:\d{2}$/.test(clock) ? clock.replace(/^0(?=\d)/, '').replace(':', ' h ') : clock;
 }
 
 /** « fin à 22 h 00 »: when `minutes` from now is */
