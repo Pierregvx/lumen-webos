@@ -1145,8 +1145,8 @@ impl App {
     }
 
     /// Opens a title in the player, full screen: the plugin's player first, else Jellyfin. When it cannot play here (no source plays it,
-    /// the window cannot carry video, the pipeline fails), the web Lumen plays it instead. For lot I1 (the Films tile, the Resume row).
-    #[cfg_attr(not(feature = "dev"), allow(dead_code))]
+    /// the window cannot carry video, the pipeline fails), the web Lumen plays it instead. Opened by films/route.rs (lot I1): the Resume
+    /// row, native Films' Play, the `{"play"}` launch, when Play in says Lumen Native.
     pub fn open_player(&mut self, request: PlayRequest) {
         self.ensure_player(false);
         let window = self.full_screen_video_window();
@@ -1216,6 +1216,7 @@ impl App {
         self.redraw = true;
         if player.key(key, ticks()) == Outcome::Exit {
             self.close_player();
+            self.films_back();
         }
     }
 
@@ -1225,6 +1226,7 @@ impl App {
         self.redraw = true;
         if player.media_key(sym, scancode, ticks()) == Some(Outcome::Exit) {
             self.close_player();
+            self.films_back();
         }
         true
     }
@@ -1239,6 +1241,7 @@ impl App {
         match leave {
             Some(Leave::Done) => {
                 self.close_player();
+                self.films_back();
             }
             Some(Leave::Web(params)) => {
                 self.close_player();

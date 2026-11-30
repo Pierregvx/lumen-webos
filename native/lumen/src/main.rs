@@ -144,6 +144,8 @@ pub struct App {
     placed_video: Option<[i32; 4]>,
     player: Option<player::Player>,
     films: Option<films::screen::FilmsScreen>,
+    /// the app that launched native Films or the player, where Back goes (films/route.rs)
+    films_from: Option<String>,
     hold_fired: bool,
     shown_once: bool,
     hidden: bool,
@@ -601,7 +603,7 @@ impl App {
     fn act(&mut self, action: Action) {
         match action {
             Action::Open(id) if id == apps::SETTINGS_TILE => self.open_settings(),
-            Action::Open(id) if id == films::TILE => films::open(),
+            Action::Open(id) if id == films::TILE => self.open_films_tile(),
             Action::Open(id) if id == apps::INPUTS_TILE => self.open_panel(control_center::Kind::Inputs(self.settings.source_ids.clone())),
             Action::Open(id) => match inputs::app_of_tile(&id) {
                 Some(input) => self.open(input.to_string()),
@@ -1094,6 +1096,9 @@ impl App {
         if let Some((col, exit)) = dock::arrival(&parameters) {
             return self.arrive_from_dock(col, exit);
         }
+        if self.films_launched(&parameters) {
+            return self.ask_for_weather();
+        }
         let view = parameters["view"].as_str().map(String::from);
         if view.is_none() && !self.hidden {
             self.home.go_home(&self.draw, ticks());
@@ -1107,7 +1112,7 @@ impl App {
         if view != Some("player-probe") {
             self.close_player();
         }
-        if !matches!(view, Some("films-native" | "tonight")) {
+        if view != Some("films-native") {
             self.close_films();
         }
         if view != Some("guide") && self.guide.is_some() && !self.over_live_tv {
@@ -1122,10 +1127,8 @@ impl App {
             }
             Some("glass-lab") => self.open_lab(),
             Some("player-probe") if cfg!(any(feature = "dev", not(feature = "webos"))) => self.open_player_probe(),
-            // native Films & series, for trying it until lot I1 opens it from the tile
+            // native Films & series whatever the setting, for trying it ({"view":"films"} and "tonight" are films/route.rs's)
             Some("films-native") if cfg!(any(feature = "dev", not(feature = "webos"))) => self.open_films(),
-            // « Ce soir ? » (lot U7), until lot I1 gives it the remote's Disney+ key
-            Some("tonight") if cfg!(any(feature = "dev", not(feature = "webos"))) => self.open_tonight(),
             Some("recent") => {
                 self.screen = None;
                 self.panel = None;
@@ -1405,6 +1408,8 @@ fn save_shot(app: &mut App, args: &[String]) -> i32 {
             "saver" => app.open_saver_for_shot(),
             "dock" => app.open_dock_for_shot(),
             "lab" => app.open_lab(),
+            // Settings > Films & series set to Lumen Native (the tile, the launches and the plays)
+            "natively" => films::route::set_native_for_shot(),
             "films-lab" => return films::lab::shot(&mut app.draw, out.as_deref()),
             "films" => return films::screen::shot(&mut app.draw, out.as_deref(), &rest.by_ref().cloned().collect::<Vec<_>>()),
             "player" => app.open_player_for_shot(false),
@@ -1599,6 +1604,7 @@ fn run() -> i32 {
         placed_video: None,
         player: None,
         films: None,
+        films_from: None,
         hold_fired: false,
         shown_once: false,
         hidden: false,
@@ -1621,7 +1627,7 @@ fn run() -> i32 {
         let start = args.get(1).and_then(|a| serde_json::from_str::<Value>(a).ok()).unwrap_or(Value::Null);
         if let Some((col, exit)) = dock::arrival(&start["parameters"]) {
             app.arrive_from_dock(col, exit);
-        } else if start_view.is_some() {
+        } else if !app.films_launched(&start["parameters"]) && start_view.is_some() {
             app.apply_view(start_view.as_deref());
         }
     }

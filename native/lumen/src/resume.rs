@@ -1,7 +1,8 @@
 // The Resume row (Films & séries): the titles in progress in Jellyfin, under the apps and above Live TV, as on the web Lumen's home screen.
 // The web Lumen reads them (through Ciné Pierro's plugin when it is on) and writes the row it draws to /var/lib/homehook/resume.json
 // (app/src/hooks/useMedia.ts): each title's id, names, progress, place and image addresses. This module copies that file, fetches the images
-// from Jellyfin into the store, draws the row, and on OK opens the web Lumen with {"play":{"id","ticks"}}, which plays the title there.
+// from Jellyfin into the store, draws the row, and on OK plays the title from where it was left: in the native player when Settings > Films &
+// series > Play in says Lumen Native, else the web Lumen with {"play":{"id","ticks"}} (films/route.rs, lot I1).
 // A module of home (declared in home.rs), so it shares the tile drawing and the row layout.
 use crate::i18n::t;
 use super::*;
@@ -10,7 +11,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 pub const FILE: &str = "resume.json";
-pub const WEB_LUMEN: &str = "com.samrenfrew.lumen";
 pub const PREFIX: &str = "resume:";
 const IMAGE_DIR: &str = "resume";
 const MOST: usize = 30;
@@ -513,16 +513,11 @@ impl App {
         });
     }
 
-    /// OK on a title: the web Lumen opens and plays it from where it was left
+    /// OK on a title: it plays from where it was left, in the native player or the web Lumen (films/route.rs)
     pub fn play_resume(&mut self, id: String) {
         let Some(title) = store::read(FILE).map(|text| parse(&text)).unwrap_or_default().into_iter().find(|t| t.id == id) else { return };
-        note!("resume: play {} in the web Lumen", id);
-        crate::bus::call(crate::LAUNCH, json!({"id": WEB_LUMEN, "params": play_params(&title)}), 6000, move |reply| {
-            if let Err(why) = reply {
-                note!("resume: {}: {}", id, why);
-                crate::toast(t("Lumen did not open").to_string(), true);
-            }
-        });
+        note!("resume: play {}", id);
+        self.resume_route(&title);
     }
 
     /// after each key on home: a moment after the focus rests on a title, its picture takes the wallpaper's place (Settings > Home Screen >

@@ -9,7 +9,8 @@
 // come from discover.rs (U3); « Ce soir ? » is tonight.rs (U7), drawn over the screen. Search (U6) is search.rs, with its keyboard as a
 // zone of its own between the tabs and the results.
 //
-// Until lot I1 rewires the home tile, the screen opens only from the dev view {"view":"films-native"} (and the host shot `films`).
+// It opens from the home's Films & series tile and the launches {"view":"films"} and {"view":"tonight"} when Settings > Films & series > Open
+// Films & series in says Lumen Native (route.rs, lot I1), from the dev view {"view":"films-native"} always, and in the host shot `films`.
 use super::discover::{self, Discover};
 use super::images::{Images, Kind as PictureKind};
 use super::library::{self, Card, Missing, Shelf};
@@ -19,7 +20,7 @@ use super::rows::{self, Grid, Moved, EDGE, LABEL_PX, POSTERS_DOWN, ROWS_TOP, ROW
 use super::search::{self, Leave, Search};
 use super::sheet::{self, Button, Now};
 use super::tonight::Tonight;
-use super::{poster, WEB_LUMEN};
+use super::poster;
 use crate::draw::{Draw, Style};
 use crate::ffi::*;
 use crate::gfx::{Gfx, Tex, DESIGN_H, DESIGN_W};
@@ -885,21 +886,6 @@ fn load() {
     });
 }
 
-/// TODO(P1, I1): the native player (another branch) opens here, through the plugin's `PlaySource`, else Jellyfin's. Until it is
-/// merged, the web Lumen plays the title, as the home screen's Resume row does.
-pub fn open_player(card: &Card) {
-    let Some(params) = play_params(card) else {
-        return crate::toast(t("This title is not in the library").to_string(), true);
-    };
-    note!("films: play {} in the web Lumen", params["play"]["id"]);
-    crate::bus::call(crate::LAUNCH, json!({"id": WEB_LUMEN, "params": params}), 6000, |reply| {
-        if let Err(why) = reply {
-            note!("films: play: {why}");
-            crate::toast(t("Lumen did not open").to_string(), true);
-        }
-    });
-}
-
 fn open_trailer(id: &str) {
     crate::bus::call(crate::LAUNCH, json!({"id": YOUTUBE, "params": {"contentTarget": format!("v={id}")}}), 6000, |reply| {
         if let Err(why) = reply {
@@ -915,7 +901,7 @@ fn clock_now(app: &App) -> Now {
 }
 
 impl App {
-    /// the dev view {"view":"films-native"}: native Films over the real library (a TV-less run with LUMEN_FIXTURES: the fixture's)
+    /// the tile or a launch set to native (route.rs), or the dev view {"view":"films-native"}: native Films over the real library (a TV-less run with LUMEN_FIXTURES: the fixture's)
     pub fn open_films(&mut self) {
         if self.films.is_none() {
             self.films = Some(match std::env::var("LUMEN_FIXTURES") {
@@ -941,7 +927,10 @@ impl App {
         self.redraw = true;
         match f.key(key, now) {
             Outcome::Stay => {}
-            Outcome::Close => self.close_films(),
+            Outcome::Close => {
+                self.close_films();
+                self.films_back();
+            }
             Outcome::Retry => load(),
             Outcome::Press(p) => self.films_press(p),
             Outcome::PanelDone => {
@@ -954,12 +943,8 @@ impl App {
 
     fn films_press(&mut self, p: Press) {
         match p {
-            Press::Play(card) => {
-                if let Some(f) = self.films.as_mut() {
-                    f.let_go(&mut self.draw.gfx);
-                }
-                open_player(&card);
-            }
+            // the native player over the screen, or the web Lumen (Settings > Films & series > Play in; route.rs)
+            Press::Play(card) => self.play_card(&card),
             Press::Trailer(id) => open_trailer(&id),
             Press::Status(text) => crate::toast(text, false),
             Press::Request(card) => panels::ask(self, &card),
