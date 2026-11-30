@@ -41,6 +41,9 @@ NATIVE = {
 "ends at %s": "fin à %s",
 # Films & series (native-films.md U1, U2), as the web's FR_MORE has them
 "Already rated": "Déjà noté",
+# the rating after a play watched to the end (native-films.md P4), as the web's FR_MORE has them
+"You finished": "Tu viens de finir",
+"OK rates it out of 10 for your picks · Back skips": "OK pour noter sur 10 et affiner tes suggestions · Retour pour passer",
 "Cast": "Casting",
 "No plugin gives a catalog": "Aucun plugin ne donne de catalogue",
 "Send": "Envoyer",

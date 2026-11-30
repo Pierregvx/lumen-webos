@@ -30,6 +30,8 @@ pub struct Rate {
     /// the card the score shows on
     pub card: String,
     pub score: u8,
+    /// « You finished X »: asked after a play watched to the end (lot P4, `AfterPlay`); Back skips it, which the plugins hear
+    pub finished: bool,
 }
 
 /// A series' seasons not here: « Every missing season », each season (OK ticks it), then « Request (n) »
@@ -300,7 +302,7 @@ pub fn rate_target(card: &Card) -> Option<RatedTitle> {
 pub fn rate(card: &Card) -> Option<Panel> {
     let target = rate_target(card)?;
     let score = card.mine().map(|s| s.round().clamp(1.0, 10.0) as u8).unwrap_or(7);
-    Some(Panel::Rate(Rate { target, card: card.key.clone(), score }))
+    Some(Panel::Rate(Rate { target, card: card.key.clone(), score, finished: false }))
 }
 
 fn set_panel(app: &mut App, panel: Panel) {
@@ -560,6 +562,66 @@ fn level_ink(l: SourceLevel) -> Option<[f32; 3]> {
     }
 }
 
+// ---------- « You finished X », after the player (lot P4) ----------
+
+/// The rating asked once a play watched to the end has closed, as the web asks over its home and Films (App.tsx toRateNow): the player
+/// leaves the title in `slot` (from its worker, when the source's stop says « watched to the end »), and the panel shows over whatever
+/// is under the player (native Films or the home) as soon as the player is gone. OK sends the score to the plugins (`rated`), Back a
+/// skip (`rated` with none), as the web's RatePanel.
+#[derive(Default)]
+pub struct AfterPlay {
+    pub slot: std::sync::Arc<std::sync::Mutex<Option<RatedTitle>>>,
+    pub panel: Option<Panel>,
+    layout: Layout,
+}
+
+/// the panel for a title just finished: 7 to start, as the web's
+pub fn finished(target: RatedTitle) -> Panel {
+    Panel::Rate(Rate { card: format!("jf:{}", target.id), target, score: 7, finished: true })
+}
+
+impl App {
+    /// Once the player has closed: the title it left to rate, if any, becomes the panel.
+    pub fn after_play_tick(&mut self) {
+        if self.player.is_some() || self.after_play.panel.is_some() {
+            return;
+        }
+        let Some(target) = self.after_play.slot.lock().ok().and_then(|mut s| s.take()) else { return };
+        crate::note!("rate: {} finished", target.title);
+        self.after_play.panel = Some(finished(target));
+        self.redraw = true;
+    }
+
+    /// The keys while « You finished » shows (it comes first, over Films and the home). False when it does not show.
+    pub fn after_play_key(&mut self, key: Key) -> bool {
+        let Some(panel) = self.after_play.panel.as_mut() else { return false };
+        self.redraw = true;
+        match panel.key(key) {
+            Step::Stay => {}
+            Step::Close => {
+                if let Some(Panel::Rate(r)) = self.after_play.panel.take() {
+                    if let Some(reg) = plugins::registry() {
+                        reg.rated(&r.target, None);
+                    }
+                }
+            }
+            Step::Done => {
+                if let Some(p) = self.after_play.panel.take() {
+                    finish(self, p);
+                }
+            }
+        }
+        true
+    }
+
+    /// Draws it over the frame just drawn under it.
+    pub fn draw_after_play(&mut self) {
+        if let Some(panel) = &self.after_play.panel {
+            draw(&mut self.draw, &mut self.after_play.layout, panel);
+        }
+    }
+}
+
 /// « 4.2 GB », « 700 MB »
 pub fn size_text(bytes: u64) -> String {
     if bytes >= 1_000_000_000 {
@@ -593,6 +655,15 @@ struct Shown {
 
 fn shown(panel: &Panel) -> Shown {
     match panel {
+        Panel::Rate(r) if r.finished => Shown {
+            ask: Some(t("You finished").into()),
+            title: r.target.title.clone(),
+            note: None,
+            rows: Vec::new(),
+            at: 0,
+            // the web's words are long in French: one line for OK, one for Back
+            foot: t("OK rates it out of 10 for your picks · Back skips").split(" · ").map(|line| (line.to_string(), None)).collect(),
+        },
         Panel::Rate(r) => Shown {
             ask: Some(t("Your rating").into()),
             title: r.target.title.clone(),
@@ -862,6 +933,19 @@ mod tests {
             seasons: Some(seasons.iter().map(|(n, a, aired)| TitleSeason { number: *n, availability: *a, aired: *aired, air_date: None }).collect()),
             ..Title::default()
         }
+    }
+
+    #[test]
+    fn you_finished_asks_from_seven_on_the_title_s_card_and_back_skips() {
+        let mut p = finished(RatedTitle { id: "m".into(), kind: ItemKind::Movie, title: "Dune".into(), year: None });
+        let s = shown(&p);
+        assert_eq!((s.ask.as_deref(), s.title.as_str()), (Some("You finished"), "Dune"));
+        assert_eq!(s.foot.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["OK rates it out of 10 for your picks", "Back skips"]);
+        let Panel::Rate(r) = &p else { panic!() };
+        assert_eq!((r.score, r.card.as_str(), r.finished), (7, "jf:m", true));
+        p.key(Key::Left);
+        assert_eq!(p.key(Key::Ok), Step::Done);
+        assert_eq!(p.key(Key::Back), Step::Close);
     }
 
     #[test]

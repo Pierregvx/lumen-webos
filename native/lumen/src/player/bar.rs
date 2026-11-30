@@ -1,4 +1,5 @@
-//! The player's bar over the video: title, "fin à", progress, times, the jump pill, the buttons (Pause, Subtitles, Audio), and the pause,
+//! The player's bar over the video: title, "fin à", progress, times, the jump pill (with the seek bar's picture over it), the buttons
+//! (Pause, Subtitles, Audio), and the pause,
 //! loading and failure marks. The window is cleared to alpha 0 so the video plane shows through; only these are drawn.
 
 use crate::clock::Local;
@@ -24,6 +25,8 @@ pub const ABOVE_BAR: f32 = TITLE_BASE - 84.0;
 const BUTTON_H: f32 = 54.0;
 const BUTTON_PAD: f32 = 26.0;
 const BUTTON_GAP: f32 = 16.0;
+const TILE_GAP: f32 = 16.0;
+const TILE_RIM: f32 = 4.0;
 
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 const SHADOW: [Shadow; 1] = [Shadow { drop: 2, blur: 10, strength: 0.6 }];
@@ -52,6 +55,8 @@ pub struct View<'a> {
     /// the buttons' labels, and the one in focus (Down reaches them)
     pub buttons: &'a [String],
     pub focused: Option<usize>,
+    /// the picture of where the jump aims, over the pill (lot P4, `trick.rs`)
+    pub tile: Option<crate::gfx::Tex>,
 }
 
 /// 37:12, or 1:02:03 past an hour
@@ -134,8 +139,10 @@ pub fn draw(d: &mut Draw, v: &View, now: u32) {
     }
     let track_w = DESIGN_W - 2.0 * EDGE;
     let ends_w = v.ends.as_ref().map_or(0.0, |e| d.text(e, &ENDS).map_or(0.0, |t| t.advance + 48.0));
-    if let Some(t) = d.text_fit(v.title, &TITLE, track_w - ends_w) {
-        t.draw(d, EDGE, TITLE_BASE, a);
+    // the seek bar's picture stands where the title is: the title steps aside while it shows
+    let title_a = if v.jump.is_some() && v.tile.is_some() { 0.0 } else { a };
+    if let Some(t) = d.text_fit(v.title, &TITLE, track_w - ends_w).filter(|_| title_a > 0.0) {
+        t.draw(d, EDGE, TITLE_BASE, title_a);
     }
     if let Some(ends) = &v.ends {
         text_right(d, ends, &ENDS, EDGE + track_w, TITLE_BASE, 0.85 * a);
@@ -163,6 +170,15 @@ pub fn draw(d: &mut Draw, v: &View, now: u32) {
             let y = TRACK_Y - 24.0 - PILL_H;
             d.fill(x, y, w, PILL_H, PILL_H / 2.0, [0.12, 0.12, 0.14, 0.82 * a]);
             t.draw(d, x + PILL_PAD, y + 39.0, a);
+            if let Some(tile) = v.tile {
+                // at most 400 × 225 (the web's 1.25 × 320 × 180), its own shape kept (a scope film is wider than tall)
+                let scale = (super::trick::SHOWN_W / tile.w.max(1) as f32).min(super::trick::SHOWN_H / tile.h.max(1) as f32);
+                let (tw, th) = (tile.w as f32 * scale, tile.h as f32 * scale);
+                let tx = (knob_x - tw / 2.0).clamp(EDGE, EDGE + track_w - tw);
+                let ty = y - TILE_GAP - th;
+                d.fill(tx - TILE_RIM, ty - TILE_RIM, tw + 2.0 * TILE_RIM, th + 2.0 * TILE_RIM, 14.0, [0.0, 0.0, 0.0, 0.55 * a]);
+                d.picture(tile, tx, ty, tw, th, a);
+            }
         }
     }
 }

@@ -22,6 +22,8 @@ const SMALL_BYTES_A_FRAME: usize = 2 * 1024 * 1024;
 const WAITING_MOST: usize = 48;
 /// Asked sizes are rounded up to this, so a poster drawn a pixel wider shares its picture
 const SIZE_STEP: u32 = 8;
+/// A seek-bar picture is a JPEG of about 10 KB; a file past this is a whole sheet (3200 × 1800, 25 MB decoded), which the TV never decodes
+pub const TILE_BYTES_MOST: usize = 256 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -33,11 +35,14 @@ pub enum Kind {
     Logo,
     /// the full-screen picture behind a title, always 1280 × 720, scaled up behind the shade
     Backdrop,
+    /// one seek-bar picture over the player's jump pill (lot P4), cut out of its sheet by the server (a plugin's `{sheets}/{n}.jpg?tile=k`):
+    /// shown whole inside its box, as a logo; a file bigger than TILE_BYTES_MOST is a whole sheet and is never decoded
+    Tile,
 }
 
 impl Kind {
     fn fills(self) -> bool {
-        self != Kind::Logo
+        !matches!(self, Kind::Logo | Kind::Tile)
     }
 
     fn name(self) -> &'static str {
@@ -46,6 +51,7 @@ impl Kind {
             Kind::Still => "still",
             Kind::Logo => "logo",
             Kind::Backdrop => "backdrop",
+            Kind::Tile => "tile",
         }
     }
 }
@@ -69,7 +75,7 @@ pub fn tmdb_width(kind: Kind, w: u32) -> u32 {
     let widths: &[u32] = match kind {
         Kind::Poster => &TMDB_POSTER,
         Kind::Logo => &TMDB_LOGO,
-        Kind::Still | Kind::Backdrop => &TMDB_LANDSCAPE,
+        Kind::Still | Kind::Backdrop | Kind::Tile => &TMDB_LANDSCAPE,
     };
     widths.iter().copied().find(|&s| s >= w).unwrap_or(widths[widths.len() - 1])
 }
@@ -164,7 +170,7 @@ pub fn sized(picture: Decoded, kind: Kind, w: u32, h: u32) -> Decoded {
     Decoded { rgba, w: out_w, h: out_h }
 }
 
-/// Where a picture's bytes come from: the network for http(s), else a file (fixtures, the store)
+/// Where a picture's bytes come from: the network for http(s), else a file (fixtures, the store; a query is left out)
 fn fetched(url: &str) -> Result<Vec<u8>, String> {
     if url.starts_with("http://") || url.starts_with("https://") {
         // a plugin's server signs its own pictures (plugin API v2: `picture_headers`)
@@ -179,7 +185,8 @@ fn fetched(url: &str) -> Result<Vec<u8>, String> {
         }
         Ok(answer.body)
     } else {
-        std::fs::read(url.strip_prefix("file://").unwrap_or(url)).map_err(|e| e.to_string())
+        let path = url.strip_prefix("file://").unwrap_or(url);
+        std::fs::read(path.split('?').next().unwrap_or(path)).map_err(|e| e.to_string())
     }
 }
 
@@ -284,7 +291,11 @@ impl<T: Copy> Images<T> {
                 next
             });
             let Some((job, round)) = next else { return };
-            let made = fetched(&job.url).ok().and_then(|bytes| crate::draw::decoded_bytes(&bytes)).map(|p| sized(p, job.kind, job.w, job.h));
+            let made = fetched(&job.url)
+                .ok()
+                .filter(|bytes| job.kind != Kind::Tile || bytes.len() <= TILE_BYTES_MOST)
+                .and_then(|bytes| crate::draw::decoded_bytes(&bytes))
+                .map(|p| sized(p, job.kind, job.w, job.h));
             if let Ok(mut inner) = shared.lock() {
                 if inner.round == round {
                     match made {
@@ -358,8 +369,14 @@ impl<T: Copy> Images<T> {
     }
 
     #[cfg(test)]
-    fn without_worker() -> Images<T> {
+    pub fn without_worker() -> Images<T> {
         Images { worker: false, ..Images::new() }
+    }
+
+    /// the addresses waiting for the worker, the first asked first
+    #[cfg(test)]
+    pub fn waiting(&self) -> Vec<String> {
+        self.inner.lock().map(|i| i.wanted.iter().map(|j| j.url.clone()).collect()).unwrap_or_default()
     }
 
     /// what the worker would do with the job asked longest ago (true: it decoded; false: it failed)
@@ -485,6 +502,17 @@ mod tests {
         assert_eq!(&p.rgba[..4], &[128, 128, 128, 128], "premultiplied, as Draw::picture blends");
         let kept = sized(flat(10, 10, [200, 0, 0, 0]), Kind::Logo, 400, 400);
         assert_eq!((kept.w, &kept.rgba[..4]), (10, &[0u8, 0, 0, 0][..]), "a clear picture at its size is premultiplied too");
+    }
+
+    #[test]
+    fn a_seek_bar_picture_keeps_its_shape_and_its_address() {
+        let scope = sized(flat(320, 133, [9, 9, 9, 255]), Kind::Tile, 320, 184);
+        assert_eq!((scope.w, scope.h), (320, 133), "never trimmed, never grown");
+        let wide = sized(flat(640, 360, [9, 9, 9, 255]), Kind::Tile, 320, 184);
+        assert_eq!((wide.w, wide.h), (320, 180));
+        let url = "http://cine.example:8787/api/tv/v1/play/AbC/trickplay/2.jpg?tile=26";
+        assert_eq!(sized_url(url, Kind::Tile, 320, 184), url, "the server's tile is asked as it is");
+        assert!(TILE_BYTES_MOST < 1024 * 1024, "a whole sheet (a few hundred KB or more) is refused before it is decoded");
     }
 
     #[test]

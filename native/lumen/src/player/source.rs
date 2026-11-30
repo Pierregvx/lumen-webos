@@ -377,7 +377,7 @@ impl Sources for Lumen {
                 Some(series_id) => {
                     if let Some(list) = noted("episodes", self.plugin.episodes(series_id.clone())).flatten() {
                         let segments = given_segments.unwrap_or_else(|| jellyfin::media_segments(cx, &stream.item_id).map(|v| next::segments_of(&v)).unwrap_or_default());
-                        return Ok(About { series: play.title.clone().unwrap_or_default(), episodes: episodes_of(&list), segments, next_up });
+                        return Ok(About { series: play.title.clone().unwrap_or_default(), series_id: Some(series_id.clone()), episodes: episodes_of(&list), segments, next_up });
                     }
                 }
                 // a film the plugin knows the segments of
@@ -407,7 +407,7 @@ impl Sources for Lumen {
                 id: e.id,
             })
             .collect();
-        Ok(About { series: item.map(|it| it.title).unwrap_or_default(), episodes, segments, next_up })
+        Ok(About { series: item.map(|it| it.title).unwrap_or_default(), series_id: Some(series_id), episodes, segments, next_up })
     }
 }
 

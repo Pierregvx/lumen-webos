@@ -146,6 +146,8 @@ pub struct App {
     films: Option<films::screen::FilmsScreen>,
     /// the app that launched native Films or the player, where Back goes (films/route.rs)
     films_from: Option<String>,
+    /// « You finished X », once a play watched to the end has closed (films/panels.rs, lot P4)
+    after_play: films::panels::AfterPlay,
     hold_fired: bool,
     shown_once: bool,
     hidden: bool,
@@ -963,6 +965,9 @@ impl App {
         if self.player.is_some() {
             return self.player_key(key);
         }
+        if self.after_play_key(key) {
+            return;
+        }
         if self.films.is_some() {
             return self.films_key(key);
         }
@@ -1208,6 +1213,13 @@ impl App {
     }
 
     fn draw_frame(&mut self, now: u32) {
+        self.draw_frame_under(now);
+        if self.player.is_none() {
+            self.draw_after_play();
+        }
+    }
+
+    fn draw_frame_under(&mut self, now: u32) {
         if self.player.is_some() {
             return self.draw_player(now);
         }
@@ -1414,6 +1426,7 @@ fn save_shot(app: &mut App, args: &[String]) -> i32 {
             "films" => return films::screen::shot(&mut app.draw, out.as_deref(), &rest.by_ref().cloned().collect::<Vec<_>>()),
             "player" => app.open_player_for_shot(false),
             "probe" => app.open_player_for_shot(true),
+            "player-rate" => app.open_rate_for_shot(),
             "player-episode" | "player-intro" | "player-next" | "player-still" => app.open_episode_for_shot(arg),
             "hold" => match app.screen.as_mut() {
                 Some(screen) => screen.hold(ticks()),
@@ -1605,6 +1618,7 @@ fn run() -> i32 {
         player: None,
         films: None,
         films_from: None,
+        after_play: Default::default(),
         hold_fired: false,
         shown_once: false,
         hidden: false,

@@ -124,6 +124,8 @@ pub struct NextUp {
 
 /// (v2) The seek bar's pictures: sheets of `cols` × `rows` pictures of `width` × `height`, one every `interval_ms`; picture i is on sheet
 /// i / (cols × rows), at column i % cols and row (i / cols) % rows. Sheet n is at `{sheets}/{n}.jpg`, fetched with `picture_headers`.
+/// Lumen Native fetches only single pictures, never a sheet: `{sheets}/{n}.jpg?tile={k}` must give picture k of sheet n alone, at most
+/// 320 × 180 (Ciné Pierro's server cuts it out); an answer bigger than 256 KB is taken for a whole sheet and not decoded.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Trickplay {
     pub width: u32,

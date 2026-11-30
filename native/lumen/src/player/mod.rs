@@ -1,6 +1,7 @@
 //! The player: one title full screen on the TV's media service, under a window cleared to alpha 0, with the bar, the subtitles and the
-//! Subtitles and Audio menus drawn over it; for an episode, the series' episode list, the next-episode card and Skip intro. Lots 0, P1, P2
-//! and P3 in docs/plans/native-films.md.
+//! Subtitles and Audio menus drawn over it; for an episode, the series' episode list, the next-episode card and Skip intro; while a jump
+//! is pending, the seek bar's picture over the pill (`trick.rs`); after a play watched to the end, « You finished X » to rate it (over
+//! what is under the player once it closes: `films::panels::AfterPlay`). Lots 0, P1, P2, P3 and P4 in docs/plans/native-films.md.
 //!
 //! `App::open_player(PlayRequest)` opens a title: the plugin's player first, else Lumen's Jellyfin core (`source.rs`), on the player's own
 //! worker thread; the subtitle and audio chosen by the web's rules and the kept choices; the reports while it plays; and the web Lumen's
@@ -18,6 +19,7 @@ pub mod report;
 pub mod source;
 pub mod subs;
 pub mod subs_menu;
+pub mod trick;
 pub mod vtt;
 
 #[cfg(feature = "dev")]
@@ -26,7 +28,7 @@ use crate::ffi::*;
 use crate::home::Key;
 use crate::i18n::t;
 use crate::{clock, note, ticks, App, APP_ID};
-use lumen_plugin_api::{AudioChoice, SubtitleState, SubtitleTrack};
+use lumen_plugin_api::{AudioChoice, ItemKind, RatedTitle, SubtitleState, SubtitleTrack};
 use media::{Media, MediaSession, StartBy, State};
 use report::Reports;
 use serde_json::{json, Value};
@@ -200,6 +202,8 @@ pub struct Player {
     pictures_coming: bool,
     /// a host shot: the stills are waited for before the frame is kept
     shot: bool,
+    /// where a stop watched to the end leaves the title to rate, for the app to ask once the player has closed (lot P4)
+    pub finished_to: Arc<Mutex<Option<RatedTitle>>>,
 }
 
 fn fake_wanted(uri: &str) -> bool {
@@ -319,6 +323,7 @@ impl Player {
             images: crate::films::images::Images::new(),
             pictures_coming: false,
             shot: false,
+            finished_to: Arc::default(),
         }
     }
 
@@ -655,14 +660,54 @@ impl Player {
         let position_s = self.session.position(now) as f64 / 1000.0;
         let paused = *self.session.state() == State::Paused;
         let sources = self.sources.clone();
+        let to_rate = if report == Report::Stop { self.rate_target() } else { None };
+        let slot = self.finished_to.clone();
         self.worker.run(Box::new(move || {
             match sources.report(&stream, report, position_s, paused) {
                 Err(why) => note!("player: {:?} report: {}", report, why),
-                Ok(Some(true)) => note!("player: watched to the end"),
+                Ok(Some(true)) => {
+                    note!("player: watched to the end{}", to_rate.as_ref().map_or(String::new(), |t| format!(": {} to rate", t.title)));
+                    if let (Some(t), Ok(mut slot)) = (to_rate, slot.lock()) {
+                        *slot = Some(t);
+                        crate::wake();
+                    }
+                }
                 Ok(_) => {}
             }
             None
         }));
+    }
+
+    /// What « You finished X » rates once this title is watched to the end, as the web asks (app/src/lib/ratings.ts toRate): a film, or
+    /// a series once its last episode here is (the web asks when none is left unwatched; an episode with another after it asks nothing).
+    /// None when the title has no name to show.
+    fn rate_target(&self) -> Option<RatedTitle> {
+        let stream = self.stream.as_ref()?;
+        let play = stream.by.play();
+        let about = self.about.as_ref();
+        let series_id = play.series_id.clone().or_else(|| about.and_then(|a| a.series_id.clone()));
+        if let Some(id) = series_id {
+            if self.next_episode().is_some() {
+                return None;
+            }
+            let title = about.map(|a| a.series.clone()).filter(|s| !s.is_empty()).or_else(|| play.title.clone()).filter(|s| !s.is_empty())?;
+            return Some(RatedTitle { id, kind: ItemKind::Series, title, year: None });
+        }
+        let title = play.title.clone().filter(|s| !s.is_empty()).or_else(|| self.request.as_ref().map(|r| r.title().to_string())).filter(|s| !s.is_empty())?;
+        Some(RatedTitle { id: stream.title_id.clone(), kind: ItemKind::Movie, title, year: None })
+    }
+
+    /// The seek bar's picture of where the pending jump aims (`trick.rs`), once it has come; its neighbours are asked for first, so the
+    /// worker (last asked, first fetched) brings the one shown before them.
+    fn trick_tile(&mut self, at_ms: u64) -> Option<crate::gfx::Tex> {
+        use crate::films::images::Kind as PictureKind;
+        let back = self.jump.as_ref()?.delta < 0;
+        let t = self.stream.as_ref()?.by.play().trickplay.clone()?;
+        let i = trick::index_at(&t, at_ms)?;
+        for j in trick::neighbours(&t, i, back) {
+            self.images.get(&trick::url_of(&t, j), PictureKind::Tile, trick::TILE_W, trick::TILE_H, 1.0);
+        }
+        self.images.get(&trick::url_of(&t, i), PictureKind::Tile, trick::TILE_W, trick::TILE_H, 1.0)
     }
 
     fn poke(&mut self, now: u32) {
@@ -1025,6 +1070,7 @@ impl Player {
             State::Failed(why) => Some(why.as_str()),
             _ => None,
         };
+        let tile = self.trick_tile(position);
         let view = bar::View {
             title: &self.title,
             position_ms: position,
@@ -1039,6 +1085,7 @@ impl Player {
             fake_picture: self.media.name() == "fake",
             buttons: &buttons,
             focused,
+            tile,
         };
         let shown = view.bar;
         bar::draw(d, &view, now);
@@ -1133,7 +1180,9 @@ impl App {
     fn ensure_player(&mut self, probe: bool) {
         if self.player.is_none() {
             self.close_preview_now();
-            self.player = Some(Player::new(probe));
+            let mut player = Player::new(probe);
+            player.finished_to = self.after_play.slot.clone();
+            self.player = Some(player);
             self.draw.see_through = true;
             self.placed_video = None;
             note!("player: open{}", if probe { " (probe)" } else { "" });
@@ -1233,7 +1282,7 @@ impl App {
     }
 
     pub fn player_tick(&mut self, now: u32) {
-        let Some(player) = self.player.as_mut() else { return };
+        let Some(player) = self.player.as_mut() else { return self.after_play_tick() };
         if player.tick(now) {
             self.redraw = true;
         }
@@ -1279,9 +1328,11 @@ impl App {
             // the stills the worker has ready go to the GPU after the frame
             let Some(player) = self.player.as_mut() else { return };
             let was_coming = player.pictures_coming;
+            let held = player.images.count();
             player.pictures_coming = player.images.frame_done(&mut self.draw.gfx);
-            // a host shot waits for the stills, then draws once more with them
-            if !(player.shot && (player.pictures_coming || was_coming)) || began.elapsed() > std::time::Duration::from_secs(3) {
+            // a host shot waits for the stills, then draws once more with them (also one that came within this frame)
+            let came = player.images.count() != held;
+            if !(player.shot && (player.pictures_coming || was_coming || came)) || began.elapsed() > std::time::Duration::from_secs(3) {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(30));
@@ -1289,11 +1340,13 @@ impl App {
     }
 
     /// `host-shot.sh <out.png> player [probe] [down right ok…]`: a fake title 37 minutes in with its English subtitles on, the bar up
-    /// (the probe: the address alone, no subtitles)
+    /// (the probe: the address alone, no subtitles); `player right right right` shows the seek bar's picture over the pill
+    /// (fixtures/trickplay/2.jpg stands for the server's tile)
     pub fn open_player_for_shot(&mut self, probe: bool) {
         self.ensure_player(probe);
         self.player = Some(Player::with(probe, Arc::new(fake::FakeSources::default()), false));
         let Some(player) = self.player.as_mut() else { return };
+        player.shot = !probe;
         let title = "Dune : Deuxième partie";
         if probe {
             let asked = PlayAsked { uri: "fake:118".into(), start_ms: 2_232_000, start_by: StartBy::Seek, extra: Value::Null, title: title.into() };
@@ -1305,6 +1358,19 @@ impl App {
             player.tick(now);
         }
         player.bar_pinned = true;
+    }
+
+    /// `host-shot.sh <out.png> player-rate`: the fake film's last seconds watched to the end; the player closes and « You finished » asks
+    /// over what is under it (the home)
+    pub fn open_rate_for_shot(&mut self) {
+        self.ensure_player(false);
+        let mut player = Player::with(false, Arc::new(fake::FakeSources { finished: true, ..Default::default() }), false);
+        player.finished_to = self.after_play.slot.clone();
+        player.open(PlayRequest::Ask { id: "0123456789abcdef0123456789abcdef".into(), from_s: Some(118.0 * 60.0 - 3.0), title: "Dune : Deuxième partie".into(), title_id: None }, String::new(), 0);
+        self.player = Some(player);
+        for now in (0..=8000).step_by(20) {
+            self.player_tick(now);
+        }
     }
 
     /// `host-shot.sh <out.png> player-episode|player-intro|player-next|player-still [keys…]`: an episode of the fake series (FakeSources,
@@ -1772,6 +1838,59 @@ mod tests {
         assert!(!p.skip_shown(2500));
         p.key(Key::Ok, 2520);
         assert_eq!(*p.state(), State::Paused, "past the intro OK pauses");
+    }
+
+    #[test]
+    fn a_pending_jump_asks_for_the_picture_it_aims_at_and_its_neighbours_first() {
+        let (mut p, _) = opened(Some(2232.0));
+        p.images = crate::films::images::Images::without_worker();
+        let here = p.session.position(1500);
+        assert!(p.trick_tile(here).is_none() && p.images.waiting().is_empty(), "no jump, no picture");
+        p.key(Key::Right, 1500);
+        p.key(Key::Right, 1600);
+        p.key(Key::Right, 1700);
+        let at = p.shown_position(1700);
+        assert!((2_262_000..2_265_000).contains(&at), "{at}");
+        assert!(p.trick_tile(at).is_none(), "not there yet");
+        let dir = std::env::var("LUMEN_FIXTURES").unwrap_or_else(|_| "fixtures".into());
+        let url = |k: u32| format!("{dir}/trickplay/2.jpg?tile={k}");
+        assert_eq!(p.images.waiting(), vec![url(27), url(25), url(29), url(26)], "the one shown asked last, so the worker brings it first");
+        p.trick_tile(at);
+        assert_eq!(p.images.waiting().len(), 4, "each asked once");
+    }
+
+    fn finished_film(watched: bool) -> Player {
+        let sources = Arc::new(fake::FakeSources { finished: watched, ..Default::default() });
+        let mut p = Player::with(false, sources, false);
+        p.open(PlayRequest::Ask { id: "0123456789abcdef0123456789abcdef".into(), from_s: Some(118.0 * 60.0 - 3.0), title: "Dune".into(), title_id: None }, String::new(), 0);
+        run(&mut p, 0, 8000);
+        assert_eq!(p.take_leave(), Some(Leave::Done));
+        p.finish(8000);
+        p
+    }
+
+    #[test]
+    fn a_film_watched_to_the_end_is_left_to_rate_one_stopped_before_is_not() {
+        let p = finished_film(true);
+        let left = p.finished_to.lock().unwrap().clone().unwrap();
+        assert_eq!((left.id.as_str(), left.kind, left.title.as_str()), ("0123456789abcdef0123456789abcdef", ItemKind::Movie, "Dune"));
+        assert!(finished_film(false).finished_to.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn a_series_is_left_to_rate_after_its_last_episode_not_after_one_with_another_after_it() {
+        let sources = Arc::new(fake::FakeSources { finished: true, ..Default::default() });
+        let mut p = Player::with(false, sources.clone(), false);
+        p.open(PlayRequest::Ask { id: "ep13".into(), from_s: Some(1200.0), title: "S".into(), title_id: None }, String::new(), 0);
+        run(&mut p, 0, 1500);
+        p.finish(1500);
+        assert!(p.finished_to.lock().unwrap().is_none(), "S1 E3 has S1 E4 after it");
+        let mut p = Player::with(false, sources, false);
+        p.open(PlayRequest::Ask { id: "ep24".into(), from_s: Some(CREDITS_S + 1.0), title: "S".into(), title_id: None }, String::new(), 0);
+        run(&mut p, 0, 1500);
+        p.finish(1500);
+        let left = p.finished_to.lock().unwrap().clone().unwrap();
+        assert_eq!((left.id.as_str(), left.kind, left.title.as_str()), ("severance", ItemKind::Series, "Severance"));
     }
 
     #[test]

@@ -33,6 +33,8 @@ pub struct Episode {
 pub struct About {
     /// the series' name; empty for a film
     pub series: String,
+    /// the series' id, rated when its last episode is watched to the end (lot P4); none for a film
+    pub series_id: Option<String>,
     pub episodes: Vec<Episode>,
     pub segments: Segments,
     /// the episode after this one when the list does not say (a plugin's `Play::next`, plugin API v2)
@@ -284,7 +286,7 @@ pub mod tests {
         };
         let mut episodes: Vec<Episode> = (1..=8).map(|n| ep(1, n)).collect();
         episodes.extend((1..=3).map(|n| ep(2, n)));
-        About { series: "Severance".into(), episodes, segments: Segments::default(), next_up: None }
+        About { series: "Severance".into(), series_id: Some("severance".into()), episodes, segments: Segments::default(), next_up: None }
     }
 
     #[test]

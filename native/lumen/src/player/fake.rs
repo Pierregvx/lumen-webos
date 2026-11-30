@@ -5,7 +5,7 @@ use super::media::{Command, Event, Media, TICK_MS};
 use super::episodes::{About, Episode};
 use super::next::Segments;
 use super::source::{PlayRequest, Report, Sources, Stream, Sub};
-use lumen_plugin_api::{AudioChoice, AudioTrack, Play, PlayMode, PlaySubtitle, SavedChoice, SubtitleLoad, SubtitleState, SubtitleTrack};
+use lumen_plugin_api::{AudioChoice, AudioTrack, Play, PlayMode, PlaySubtitle, SavedChoice, SubtitleLoad, SubtitleState, SubtitleTrack, Trickplay};
 use serde_json::json;
 
 pub const LOAD_MS: u32 = 400;
@@ -156,6 +156,8 @@ pub struct FakeSources {
     pub heard: std::sync::Mutex<Vec<String>>,
     /// `open` fails, as when neither the plugin nor Jellyfin can play the title
     pub refuse: bool,
+    /// the stop says the title was watched to the end (lot P4's rating)
+    pub finished: bool,
 }
 
 pub const FAKE_VTT: &str = "WEBVTT\n\n00:37:08.000 --> 00:37:16.000\n- You should not have come here.\n- I had no choice.\n\n00:37:20.000 --> 00:37:23.000\nThen go.\n";
@@ -190,10 +192,12 @@ impl Sources for FakeSources {
             media_source_id: "fake-source".into(),
             play_session_id: String::new(),
             start: ask.from_ms().map_or(0.0, |ms| ms as f64 / 1000.0),
-            runtime: if episode { EPISODE_MINUTES as f64 * 60.0 } else { 118.0 * 60.0 },
+            runtime: play_minutes(episode) as f64 * 60.0,
             audio_index: None,
             audio: vec![track(1, "English · Dolby Atmos", "eng", true), track(2, "Français · E-AC3 5.1", "fre", false)],
             subs: vec![sub(3, "English", "eng", false), sub(4, "Français (forcés)", "fre", true), sub(5, "Français", "fre", false)],
+            // the seek bar's pictures (lot P4): sheets of 10 × 10, one picture every 10 s; the shots' fixtures have sheet 2 (37:00 to 53:40)
+            trickplay: Some(Trickplay { width: 320, height: 180, cols: 10, rows: 10, count: (play_minutes(episode) * 6) as u32, interval_ms: 10_000, sheets: format!("{}/trickplay", fixtures_dir()) }),
             ..Play::default()
         };
         let title_id = match ask {
@@ -210,7 +214,7 @@ impl Sources for FakeSources {
 
     fn report(&self, _stream: &Stream, report: Report, position_s: f64, paused: bool) -> Result<Option<bool>, String> {
         self.hear(format!("{report:?} {} {paused}", position_s.round()));
-        Ok((report == Report::Stop).then_some(false))
+        Ok((report == Report::Stop).then_some(self.finished))
     }
 
     fn keep_subtitle(&self, title_id: &str, track: Option<SubtitleTrack>) {
@@ -242,10 +246,18 @@ impl Sources for FakeSources {
 /// the fake series' episodes are this long
 pub const EPISODE_MINUTES: u64 = 52;
 
+fn play_minutes(episode: bool) -> u64 {
+    if episode { EPISODE_MINUTES } else { 118 }
+}
+
+fn fixtures_dir() -> String {
+    std::env::var("LUMEN_FIXTURES").unwrap_or_else(|_| "fixtures".into())
+}
+
 /// « Severance »: season 1 of nine episodes (the first two watched, the third half way), season 2 of four; ids `ep<season><n>`. Its
 /// intro runs from 1:00 to 2:30, its credits start at 50:30. The stills are the films fixtures' pictures (the shots).
 pub fn fake_series() -> About {
-    let dir = std::env::var("LUMEN_FIXTURES").unwrap_or_else(|_| "fixtures".into());
+    let dir = fixtures_dir();
     let names = ["Good News About Hell", "Half Loop", "In Perpetuity", "The You You Are", "The Grim Barbarity of Optics and Design", "Hide and Seek", "Defiant Jazz", "What's for Dinner?", "The We We Are"];
     let ep = |season: u32, n: u32| {
         let name = if season == 1 { names[(n - 1) as usize].to_string() } else { format!("Chapter {n}") };
@@ -263,7 +275,7 @@ pub fn fake_series() -> About {
     };
     let mut episodes: Vec<Episode> = (1..=9).map(|n| ep(1, n)).collect();
     episodes.extend((1..=4).map(|n| ep(2, n)));
-    About { series: "Severance".into(), episodes, segments: Segments { intro: Some((60.0, 150.0)), outro_start: Some(EPISODE_MINUTES as f64 * 60.0 - 90.0) }, next_up: None }
+    About { series: "Severance".into(), series_id: Some("severance".into()), episodes, segments: Segments { intro: Some((60.0, 150.0)), outro_start: Some(EPISODE_MINUTES as f64 * 60.0 - 90.0) }, next_up: None }
 }
 
 #[cfg(test)]
