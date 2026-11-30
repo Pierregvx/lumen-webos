@@ -28,6 +28,11 @@ const OVERLAY_ROWS: [(&str, &str, &str); 4] = [
     ("overlay-dock", "Dock over apps", "Home over an app brings up Lumen's dock over it: OK opens an app, Down or a second Home opens Lumen. Off makes Home open Lumen at once."),
 ];
 pub const SIDE_OPTIONS: [&str; 1] = ["side-overlay"];
+// Side apps (the overlay app from Sam's releases) stay out of Settings on this TV: its tools/tv scripts have no `overlay` verbs
+const SHOW_SIDE_APPS: bool = false;
+pub const FILMS_SETTINGS: &str = "films-settings";
+pub const FILM: &str = "M4 9.5h16V19H4zM4 9.5l-.6-3.4 15.8-2.8.6 3.4zM7.8 5.6l2.6 3M12.7 4.7l2.6 3";
+const NATIVE_ID: &str = "com.samrenfrew.lumen.native";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Group {
@@ -43,6 +48,7 @@ pub enum Group {
     Privacy,
     SideApps,
     System,
+    Media,
 }
 
 pub const GROUPS: [(Group, &str, &str); 12] = [
@@ -206,6 +212,7 @@ pub fn options(config: &Value, facts: &Facts) -> Vec<Opt> {
     r.switch("wallpaper-captions", Group::Home, "Wallpaper captions", "The picture's title and artist at the bottom right.", "wallpaperCaptions", true);
     r.switch("show-weather", Group::Home, "Date and weather", "Today's date and the temperature at the top left. The temperature needs a Weather city in Settings > Region; it comes from open-meteo.com.", "showWeather", true);
     let home_cast = if flag(c, "homeForecast", false) { text(c, "homeForecastSize", "small") } else { "off" };
+    r.named("resume-picture", Group::Home, "Resume picture", "On the Resume row, the title in focus shows its picture in place of the wallpaper once the focus rests. Quick: after 0.3 s. Normal: after 0.7 s, so moving along the row at a normal pace never loads one. Off: the wallpaper stays.", &["Off", "Quick", "Normal"], &["off", "quick", "normal"], "resumePicture", "normal");
     r.listed("home-forecast", Group::Home, "Weather widget", "The next few hours of weather, above the dock on the left. Small: the next 6 hours. Large: the weather now with today's high and low, and the next 7 hours with the chance of rain. Needs a Weather city.", words(&["Off", "Small", "Large"]), vec![json!("off"), json!("small"), json!("large")], json!(home_cast));
 
     if facts.dev && live_tv_row {
@@ -323,7 +330,10 @@ pub fn options(config: &Value, facts: &Facts) -> Vec<Opt> {
     r.out.push(Opt { id: "weather-city", group: Group::Region, label: "Weather city".into(), description: "Not set: no weather. Auto finds your area from your internet connection, which sends your IP address to ipwho.is and can be a few towns off. Or pick a city.".into(), value, kind });
 
     tv_rows(&mut r, facts);
-    side_rows(&mut r, facts);
+    if SHOW_SIDE_APPS {
+        side_rows(&mut r, facts);
+    }
+    r.action(FILMS_SETTINGS, Group::Media, "Films & series…", "Jellyfin, Seerr, the picks server, Play in, For you and the seasons. They live in the web Lumen: this opens its Settings on that page.".into(), String::new());
 
     let scripts = match facts.tv {
         _ if facts.busy == "tv-scripts" => "Working",
@@ -337,7 +347,7 @@ pub fn options(config: &Value, facts: &Facts) -> Vec<Opt> {
         },
     };
     r.action("tv-scripts", Group::System, "TV scripts", "The scripts Lumen runs on the TV as root: the Home button watcher, Home and Power, and Privacy. They ship inside Lumen; this copies this build's into place and restarts them. Needs the Homebrew Channel with root.".into(), scripts.into());
-    r.action("lg-home", Group::System, "LG Home", "Opens LG's own home screen. The Home button opens Lumen again once you leave it.".into(), "Open".into());
+    r.action("lg-home", Group::System, "LG Home", "Opens LG's own home screen. The Home button opens Lumen again once you leave it.".into(), (if facts.busy == "lg-home" { "Working" } else { "Open" }).into());
     r.switch("show-all-apps", Group::System, "Show system apps", "Offer the TV's own apps (Live TV, LG Channels, AirPlay, Screen Share, Game Optimizer, TV Settings) in Settings > Apps, so you can add them to the home screen.", "showAllApps", false);
     r.action("restore-backup", Group::System, "Restore settings from the TV", "Lumen keeps its settings on the TV (/var/lib/homehook/lumen-config.json), shared with the web Lumen. This reads that copy again, replacing the settings here.".into(), "Restore".into());
     r.out
@@ -361,17 +371,15 @@ fn tv_rows(r: &mut Rows, facts: &Facts) {
     let on_off = |v: &str| (if v == "on" { "On" } else if v == "off" { "Off" } else { "Not on this TV" }).to_string();
     let lumen_home = tv.is_some_and(|t| LUMEN_IDS.contains(&t.home.as_str()));
     let native_why = tv.map_or("", TvState::native_why);
-    r.action("tv-home", Group::Tv, "Home button opens", format!("{pre}{}", if !native_why.is_empty() && !lumen_home { native_why } else { "Which app LG's own Home routes open: the Home button, Exit, and Back out of an app. Lumen's LG Home button still opens LG Home. LG Input Hook can keep its Home mapping." }), shown("tv-home", (if lumen_home { "Lumen" } else if !native_why.is_empty() { "Not available" } else { "LG Home" }).into()));
+    // the web Lumen as Home is shown by name, and OK then moves Home here: it never turns Home off by mistake
+    let which = |id: &str| if id == NATIVE_ID { "Lumen" } else { "Web Lumen" };
+    r.action("tv-home", Group::Tv, "Home button opens", format!("{pre}{}", if !native_why.is_empty() && !lumen_home { native_why } else { "Which app LG's own Home routes open: the Home button, Exit, and Back out of an app. Web Lumen: OK moves them to this Lumen. Lumen's LG Home button still opens LG Home." }), shown("tv-home", (if lumen_home { which(tv.map_or("", |t| t.home.as_str())) } else if !native_why.is_empty() { "Not available" } else { "LG Home" }).into()));
     let power_why = tv.map_or("", TvState::power_on_why);
     let power_lumen = tv.is_some_and(|t| LUMEN_IDS.contains(&t.power_on.as_str()));
     let pending = tv.is_some_and(TvState::power_on_pending);
-    r.action("tv-power-on", Group::Tv, "When the TV turns on", format!("{pre}{}", if !power_why.is_empty() && !power_lumen { power_why } else { "Lumen: the power button and a start after a power cut open Lumen first, before Live TV is drawn. Casting, Wake-on-LAN and HDMI-CEC still go where they ask. Takes effect after the TV restarts." }), shown("tv-power-on", format!("{}{}", if power_lumen { "Lumen" } else if !power_why.is_empty() { "Not available" } else { "Last input" }, if pending { " (after a restart)" } else { "" })));
-    let web = tv.map_or("", |t| t.web.as_str());
-    if web == "installed" || web == "pending" {
-        r.action("retire-web", Group::Tv, "Old Lumen", format!("{pre}The web Lumen, its Guide and its Quick Settings are still on the TV. Remove moves Home and power-on to this Lumen first, then uninstalls them. If the TV still opens the old one at power-on, they go at the next restart."), shown("retire-web", (if web == "pending" { "Goes at the next restart" } else { "Remove" }).into()));
-    }
-    if pending || web == "pending" {
-        r.action("tv-restart", Group::Tv, "Restart the TV now", "The TV reads what it opens at power-on only when it starts, and the old Lumen goes then. This restarts it now.".into(), shown("tv-restart", "Restart".into()));
+    r.action("tv-power-on", Group::Tv, "When the TV turns on", format!("{pre}{}", if !power_why.is_empty() && !power_lumen { power_why } else { "Lumen: the power button and a start after a power cut open Lumen first, before Live TV is drawn. Casting, Wake-on-LAN and HDMI-CEC still go where they ask. Takes effect after the TV restarts." }), shown("tv-power-on", format!("{}{}", if power_lumen { which(tv.map_or("", |t| t.power_on.as_str())) } else if !power_why.is_empty() { "Not available" } else { "Last input" }, if pending { " (after a restart)" } else { "" })));
+    if pending {
+        r.action("tv-restart", Group::Tv, "Restart the TV now", "The TV reads what it opens at power-on only when it starts. This restarts it now.".into(), shown("tv-restart", "Restart".into()));
     }
     let agreements = tv.and_then(|t| t.agreements);
     r.action("privacy-agreements", Group::Privacy, "LG data agreements", format!("{pre}{}Withdraws LG's optional agreements: screen recognition, ads based on what you watch, personalised ads, ad cookies, sharing with data partners, extra usage data, remote diagnostics and marketing. Voice and the terms of use stay. OK again puts back what was there before.", if tv.is_some_and(|t| !t.node) { "This TV has no node to change them safely. " } else { "" }), shown("privacy-agreements", match agreements { None => "Unknown".into(), Some(0) => "Withdrawn".into(), Some(n) => format!("{n} given") }));
@@ -505,6 +513,7 @@ pub fn chosen(opt: &Opt, index: usize, config: &Value, cities: &[City]) -> Resul
         "brightness-evening" => one("blEvening", whole(&value)),
         "brightness-night" => one("blNight", whole(&value)),
         "brightness-ramp" => one("blRamp", whole(&value)),
+        "resume-picture" => one("resumePicture", value),
         _ => Ok(Vec::new()),
     }
 }
@@ -575,17 +584,38 @@ mod tests {
     }
 
     #[test]
-    fn the_old_lumen_row_shows_only_while_the_web_lumen_is_on_the_tv() {
+    fn nothing_offers_to_remove_the_web_lumen_and_side_apps_stay_hidden() {
         let immich = Immich::default();
-        let shown = |web: &str| {
+        for web in ["installed", "pending", "none", ""] {
             let tv = TvState { scripts: "ok".into(), web: web.into(), ..Default::default() };
             let all = options(&json!({}), &Facts { tv: Some(&tv), ..facts(&immich, &[]) });
-            (all.iter().find(|o| o.id == "retire-web").map(|o| o.value.clone()), all.iter().any(|o| o.id == "tv-restart"))
+            assert!(all.iter().all(|o| o.id != "retire-web" && o.id != "tv-restart" && o.group != Group::SideApps && !o.id.starts_with("overlay-") && !o.id.starts_with("side-")), "{web}");
+        }
+    }
+
+    #[test]
+    fn home_and_power_on_name_the_web_lumen_and_ok_moves_them_here() {
+        let immich = Immich::default();
+        let row = |home: &str, id: &str| {
+            let tv = TvState { scripts: "ok".into(), native: "ok".into(), power_on_support: "ok".into(), home: home.into(), power_on: home.into(), power_on_loaded: home.into(), ..Default::default() };
+            find(&options(&json!({}), &Facts { tv: Some(&tv), ..facts(&immich, &[]) }), id).value.clone()
         };
-        assert_eq!(shown("installed"), (Some("Remove".into()), false));
-        assert_eq!(shown("pending"), (Some("Goes at the next restart".into()), true));
-        assert_eq!(shown("none"), (None, false));
-        assert_eq!(shown(""), (None, false));
+        assert_eq!(row("com.samrenfrew.lumen", "tv-home"), "Web Lumen");
+        assert_eq!(row("com.samrenfrew.lumen.native", "tv-home"), "Lumen");
+        assert_eq!(row("com.samrenfrew.lumen", "tv-power-on"), "Web Lumen");
+        assert_eq!(row("com.webos.app.home", "tv-home"), "LG Home");
+    }
+
+    #[test]
+    fn resume_picture_writes_the_web_apps_key_and_the_films_row_is_there() {
+        let immich = Immich::default();
+        let all = options(&json!({"resumePicture": "quick"}), &facts(&immich, &[]));
+        let o = find(&all, "resume-picture");
+        assert_eq!((o.group, o.value.as_str()), (Group::Home, "Quick"));
+        assert_eq!(chosen(o, 0, &json!({}), &[]), Ok(vec![("resumePicture".into(), json!("off"))]));
+        assert_eq!(find(&options(&json!({}), &facts(&immich, &[])), "resume-picture").value, "Normal");
+        assert_eq!(find(&all, FILMS_SETTINGS).group, Group::Media);
+        assert!(GROUPS.iter().all(|g| g.0 != Group::Media), "a row of its own at the top, not a group");
     }
 
     #[test]
