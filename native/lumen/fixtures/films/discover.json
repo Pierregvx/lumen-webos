@@ -1,0 +1,31 @@
+{
+  "forYou": [
+    {"tmdb": "792307", "kind": "movie", "title": "Pauvres Créatures", "year": 2023, "minutes": 141, "rating": 7.9, "poster": "poster-c.jpg", "backdrop": "backdrop-b.jpg", "reason": "Parce que tu as aimé Anatomie d'une chute et que tu notes haut les films de Lánthimos", "overview": "Bella Baxter, ramenée à la vie par un savant excentrique, part découvrir le monde avec une soif d'apprendre que rien n'arrête."},
+    {"tmdb": "872585", "kind": "movie", "title": "Oppenheimer", "year": 2023, "poster": "poster-f.jpg", "reason": "Un grand film d'histoire, comme Dune que tu as en cours", "availability": "available"},
+    {"tmdb": "95396", "kind": "tv", "title": "Severance", "year": 2022, "poster": "poster-e.jpg", "reason": "La saison 2 est sortie"},
+    {"tmdb": "666277", "kind": "movie", "title": "Past Lives", "year": 2023, "poster": "poster-h.jpg", "reason": "Court et doux, pour un soir de semaine"}
+  ],
+  "rows": [
+    {"id": "trending", "label": "Tendances", "titles": [
+      {"tmdb": "693134", "kind": "movie", "title": "Dune : deuxième partie", "year": 2024, "poster": "poster-a.jpg", "availability": "available"},
+      {"tmdb": "1399", "kind": "tv", "title": "Le Bureau des légendes", "year": 2015, "poster": "poster-d.jpg"},
+      {"tmdb": "915935", "kind": "movie", "title": "Anatomie d'une chute", "year": 2023, "poster": "poster-c.jpg", "availability": "requested"},
+      {"tmdb": "1001", "kind": "movie", "title": "Un titre pas encore sorti", "release": "2027-03-18"}
+    ]},
+    {"id": "later", "label": "À voir plus tard", "titles": [
+      {"tmdb": "976573", "kind": "movie", "title": "Perfect Days", "year": 2023, "poster": "poster-g.jpg"},
+      {"tmdb": "1002", "kind": "tv", "title": "Harbour Lights", "year": 2022, "poster": "poster-b.jpg"}
+    ]},
+    {"id": "collections", "label": "Collections", "tiles": [
+      {"key": "saga-dune", "name": "Dune", "image": "poster-a.jpg"},
+      {"key": "saga-mousquetaires", "name": "Les Trois Mousquetaires", "image": "poster-e.jpg"},
+      {"key": "genre-docs", "name": "Documentaires"}
+    ]}
+  ],
+  "platforms": [
+    {"key": "pf-a", "name": "Harbour+", "image": "logo-b.png", "logo": true},
+    {"key": "pf-b", "name": "Arte", "logo": true},
+    {"key": "pf-c", "name": "Canal+", "logo": true},
+    {"key": "pf-d", "name": "Netflix", "logo": true}
+  ]
+}

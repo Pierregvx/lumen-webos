@@ -1106,7 +1106,7 @@ impl App {
         if view != Some("player-probe") {
             self.close_player();
         }
-        if view != Some("films-native") {
+        if !matches!(view, Some("films-native" | "tonight")) {
             self.close_films();
         }
         if view != Some("guide") && self.guide.is_some() && !self.over_live_tv {
@@ -1123,6 +1123,8 @@ impl App {
             Some("player-probe") if cfg!(any(feature = "dev", not(feature = "webos"))) => self.open_player_probe(),
             // native Films & series, for trying it until lot I1 opens it from the tile
             Some("films-native") if cfg!(any(feature = "dev", not(feature = "webos"))) => self.open_films(),
+            // « Ce soir ? » (lot U7), until lot I1 gives it the remote's Disney+ key
+            Some("tonight") if cfg!(any(feature = "dev", not(feature = "webos"))) => self.open_tonight(),
             Some("recent") => {
                 self.screen = None;
                 self.panel = None;
