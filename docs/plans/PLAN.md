@@ -90,6 +90,15 @@ server made from the contract's examples, built in from the draft folder; not on
       native player comes with I1); Trailer opens YouTube on the trailer; a plugin's button answers with its toast; Back closes the
       screen and the log says `films: closed, its pictures let go`. On the NAS: `cargo test`, host shots `host-shot.sh out.png films
       [keys…]` (`native/lumen/shots/films.png`, `films-series.png`).
+- [ ] Lumen Native: native Films' Search tab (2026-11-30, branch `native/films-search`, lot U6) **(verify)**: behind the same dev view.
+      Check on the TV: Down from the tabs reaches the on-screen keyboard (the one native Settings uses); two letters or more send a
+      search 400 ms after the last key, to Jellyfin (`/Items?searchTerm=`) and Ciné Pierro's catalog at once; the library's copy of a
+      title comes first and alone; « Recherche… » while it waits, « Ciné Pierro ne répond pas » when nothing came and a server failed;
+      Down from the keyboard's bottom row reaches the results and the sheet, Up comes back; Back from the keyboard goes to the
+      results, else closes. **LG's own keyboard through SDL text input is unproven**: it is behind `search::SDL_TEXT_INPUT` (off); to
+      try it, set it to `true` on a dev build, open the keyboard and see whether LG's keyboard appears and its letters reach the field
+      (log `films: SDL text input on`; the `SDL_TextInputEvent` layout on webOS's SDL is a guess too). Voice is not done. On the NAS:
+      `cargo test`, host shots `films-search.png`, `films-search-results.png` (`host-shot.sh out.png films … type=dune …`).
 - [ ] Lumen Native's player spike (2026-11-30, branch `native/player-spike`, `docs/plans/native-films.md` section 1) **(verify)**:
       on a dev build, `{"view":"player-probe"}` or `tools/tv/nctl.mjs play <url> [startMs]` loads a title on `com.webos.media` through a
       second bus handle (`com.webos.media.client.lumen`), with the window exported, placed full screen and cleared to alpha 0, and the
