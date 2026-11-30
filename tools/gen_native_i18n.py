@@ -41,6 +41,10 @@ NATIVE = {
 "ends at %s": "fin à %s",
 # Films & series (native-films.md U1, U2), as the web's FR_MORE has them
 "Already rated": "Déjà noté",
+"Cast": "Casting",
+"No plugin gives a catalog": "Aucun plugin ne donne de catalogue",
+"Send": "Envoyer",
+"Typing": "La saisie",
 "Available": "Disponible",
 "Couldn't open YouTube": "Impossible d'ouvrir YouTube",
 "Discover": "Découvrir",

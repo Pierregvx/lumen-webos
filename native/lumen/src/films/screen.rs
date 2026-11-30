@@ -13,6 +13,8 @@
 use super::discover::{self, Discover};
 use super::images::{Images, Kind as PictureKind};
 use super::library::{self, Card, Missing, Shelf};
+use super::pages::{self, Pages, Place, Source};
+use super::panels::{self, Panel, Step};
 use super::rows::{self, Grid, Moved, EDGE, LABEL_PX, POSTERS_DOWN, ROWS_TOP, ROW_STEP};
 use super::search::{self, Leave, Search};
 use super::sheet::{self, Button, Now};
@@ -22,11 +24,11 @@ use crate::draw::{Draw, Style};
 use crate::ffi::*;
 use crate::gfx::{Gfx, Tex, DESIGN_H, DESIGN_W};
 use crate::home::Key;
-use crate::i18n::{t, ts};
+use crate::i18n::t;
 use crate::layout::Layout;
 use crate::plugins::{self, Outcome as Answer};
 use crate::{note, post, ticks, App, APP_ID};
-use lumen_plugin_api::{ActionResult, Availability, Chip, ItemKind, Kind, Score, Title, TitleAction, TitleRef};
+use lumen_plugin_api::{Availability, Chip, ItemKind, Kind, Mine, PageRef, Score, Tile, Title, TitleAction, TitleRef};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -85,6 +87,13 @@ pub enum Press {
     Rate(Card),
     /// a plugin's button: its place in `actions`
     Action(usize),
+    /// a tile (a genre, a platform, a person): its page
+    Open(Tile),
+    Cast(Card),
+    /// « + Missing seasons »
+    More(Card),
+    /// the page's button for the hero
+    Page,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,6 +103,8 @@ pub enum Outcome {
     Press(Press),
     /// read the library again (OK under « … is not answering »)
     Retry,
+    /// OK on what a panel sends (panels::finish)
+    PanelDone,
 }
 
 /// What a library title is played as: its Jellyfin id (an episode or a film; a series, its id) and where it was left.
@@ -186,6 +197,10 @@ pub struct FilmsScreen {
     /// « Ce soir ? » over the screen (U7)
     pub(super) tonight: Option<Tonight>,
     search: Search,
+    /// pages over the tabs (pages.rs), the last one showing
+    pages: Pages,
+    /// a panel over the screen (panels.rs): it has the keys
+    panel: Option<Panel>,
 }
 
 impl FilmsScreen {
@@ -210,8 +225,10 @@ impl FilmsScreen {
             discover: Discover::default(),
             tonight: None,
             search: Search::default(),
+            pages: Pages::default(),
+            panel: None,
         };
-        s.grid.settle(shelves_of(s.tab, &s.library, &s.discover, &s.search));
+        s.grid.settle(shelves_of(s.tab, &s.library, &s.discover, &s.search, &s.pages));
         s
     }
 
@@ -228,18 +245,18 @@ impl FilmsScreen {
 
     pub fn library_came(&mut self, read: Result<Vec<Shelf>, Missing>) {
         self.library = Some(read);
-        self.grid.settle(shelves_of(self.tab, &self.library, &self.discover, &self.search));
+        self.grid.settle(shelves_of(self.tab, &self.library, &self.discover, &self.search, &self.pages));
     }
 
     pub fn shelves(&self) -> &[Shelf] {
-        shelves_of(self.tab, &self.library, &self.discover, &self.search)
+        shelves_of(self.tab, &self.library, &self.discover, &self.search, &self.pages)
     }
 
     /// a part of Discover came: the focus stays on its row
     pub fn discover_came(&mut self, asked: u32, part: discover::Part) {
         let was_on = self.grid.focus(self.shelves()).map(|(r, _)| self.shelves()[r].id.clone());
         self.discover.came(asked, part);
-        if self.tab == Tab::Discover {
+        if self.tab == Tab::Discover && self.pages.is_empty() {
             discover::keep_focus(&mut self.grid, was_on.as_deref(), self.discover.shelves());
         }
     }
@@ -266,7 +283,14 @@ impl FilmsScreen {
     }
 
     pub fn buttons(&self) -> Vec<Button> {
-        self.hero.as_ref().map(|h| sheet::buttons(h, self.actions.len())).unwrap_or_default()
+        let Some(h) = self.hero.as_ref() else { return Vec::new() };
+        let mut list = sheet::buttons(h, self.actions.len());
+        // the page's button goes before Cast (or Rate)
+        if let Some(a) = self.pages.top().and_then(|p| p.action_for(h)) {
+            let at = list.iter().position(|b| matches!(b, Button::Cast | Button::Rate)).unwrap_or(list.len());
+            list.insert(at, Button::Page(a.label.clone()));
+        }
+        list
     }
 
     fn set_hero(&mut self, card: Option<Card>) {
@@ -314,12 +338,23 @@ impl FilmsScreen {
     }
 
     pub fn key(&mut self, key: Key, now: u32) -> Outcome {
+        if let Some(p) = self.panel.as_mut() {
+            return match p.key(key) {
+                Step::Stay => Outcome::Stay,
+                Step::Close => {
+                    self.panel = None;
+                    Outcome::Stay
+                }
+                Step::Done => Outcome::PanelDone,
+                Step::Say(words) => Outcome::Press(Press::Status(words)),
+            };
+        }
         if let Some(n) = self.tonight.as_mut() {
             return n.key(key);
         }
         let has_buttons = !self.buttons().is_empty();
         let has_rows = !self.shelves().is_empty();
-        let searching = self.tab == Tab::Search;
+        let searching = self.tab == Tab::Search && self.pages.is_empty();
         match (self.zone, key) {
             (Zone::Keyboard, _) => match self.search.key(key, now) {
                 Leave::Stay => {}
@@ -328,7 +363,14 @@ impl FilmsScreen {
                 Leave::Close => return Outcome::Close,
             },
             (Zone::Buttons, Key::Back) if has_rows => self.zone = Zone::Rows,
+            (_, Key::Back) if !self.pages.is_empty() => self.close_page(),
             (_, Key::Back) => return Outcome::Close,
+            (Zone::Tabs, Key::Left | Key::Right) if !self.pages.is_empty() => {
+                if self.pages.top_mut().is_some_and(|p| p.switch(key == Key::Right)) {
+                    self.grid.reset();
+                    self.moved_at = now;
+                }
+            }
             (Zone::Tabs, Key::Left | Key::Right) => {
                 let at = TABS.iter().position(|x| *x == self.tab).unwrap_or(0);
                 let next = if key == Key::Right { (at + 1).min(TABS.len() - 1) } else { at.saturating_sub(1) };
@@ -351,23 +393,26 @@ impl FilmsScreen {
             (Zone::Buttons, Key::Right) => self.button = (self.button + 1).min(self.buttons().len().saturating_sub(1)),
             (Zone::Buttons, Key::Ok) => return self.press(),
             (Zone::Rows, Key::Ok) if !has_rows => {
-                if matches!(self.library, Some(Err(Missing::NotAnswering))) && self.tab == Tab::Library {
+                if matches!(self.library, Some(Err(Missing::NotAnswering))) && self.tab == Tab::Library && self.pages.is_empty() {
                     self.library = None;
                     return Outcome::Retry;
                 }
-                if self.tab == Tab::Discover {
+                if self.tab == Tab::Discover && self.pages.is_empty() {
                     self.discover.retry(self.live);
                 }
             }
-            (Zone::Rows, Key::Ok) if self.focused().is_some_and(|c| c.tile.is_some()) => {
-                // a tile opens its page (U4)
+            (Zone::Rows, Key::Ok) if self.tab == Tab::Discover && self.pages.is_empty() && self.focused().is_some_and(|c| c.tile.is_some()) => {
+                // a Discover tile: still the stub
                 if let Some(tile) = self.focused().and_then(|c| c.tile.clone()) {
                     discover::open_tile(&tile);
                 }
             }
             (Zone::Rows, Key::Ok) => {
-                // OK on a poster: its buttons, Play first (OK twice plays)
+                // OK on a tile: its page; on a poster: its buttons, Play first (OK twice plays)
                 let item = self.focused().cloned();
+                if let Some(tile) = item.as_ref().and_then(|c| c.tile.clone()) {
+                    return Outcome::Press(Press::Open(tile));
+                }
                 self.set_hero(item);
                 self.button = 0;
                 if !self.buttons().is_empty() {
@@ -375,18 +420,18 @@ impl FilmsScreen {
                 }
             }
             (Zone::Rows, Key::Up) => {
-                if self.grid.up_down(shelves_of(self.tab, &self.library, &self.discover, &self.search), false, now) == Moved::OffTop {
+                if self.grid.up_down(shelves_of(self.tab, &self.library, &self.discover, &self.search, &self.pages), false, now) == Moved::OffTop {
                     self.button = 0;
                     self.zone = if has_buttons { Zone::Buttons } else if searching { Zone::Keyboard } else { Zone::Tabs };
                 }
                 self.moved_at = now;
             }
             (Zone::Rows, Key::Down) => {
-                self.grid.up_down(shelves_of(self.tab, &self.library, &self.discover, &self.search), true, now);
+                self.grid.up_down(shelves_of(self.tab, &self.library, &self.discover, &self.search, &self.pages), true, now);
                 self.moved_at = now;
             }
             (Zone::Rows, Key::Left | Key::Right) => {
-                self.grid.left_right(shelves_of(self.tab, &self.library, &self.discover, &self.search), key == Key::Right, now);
+                self.grid.left_right(shelves_of(self.tab, &self.library, &self.discover, &self.search, &self.pages), key == Key::Right, now);
                 self.moved_at = now;
             }
             (_, Key::Digit(_)) => {}
@@ -404,6 +449,9 @@ impl FilmsScreen {
             Button::Trailer(id) => Press::Trailer(id),
             Button::Rate => Press::Rate(hero),
             Button::Action(i) => Press::Action(i),
+            Button::Cast => Press::Cast(hero),
+            Button::More => Press::More(hero),
+            Button::Page(_) => Press::Page,
         })
     }
 
@@ -445,7 +493,7 @@ impl FilmsScreen {
     fn search_tick(&mut self, now: u32) -> bool {
         let Some((seq, text)) = self.search.due(now) else { return false };
         if !self.live {
-            let found = search::in_fixture(shelves_of(Tab::Library, &self.library, &self.discover, &self.search), &text);
+            let found = search::in_fixture(shelves_of(Tab::Library, &self.library, &self.discover, &self.search, &Pages::default()), &text);
             self.search_came(seq, found);
             return true;
         }
@@ -461,7 +509,7 @@ impl FilmsScreen {
     }
 
     pub fn search_came(&mut self, seq: u64, found: search::Found) {
-        if self.search.came(seq, found) && self.tab == Tab::Search {
+        if self.search.came(seq, found) && self.tab == Tab::Search && self.pages.is_empty() {
             self.grid.reset();
             self.grid.settle(self.search.shelves());
         }
@@ -535,6 +583,9 @@ impl FilmsScreen {
     }
 
     fn empty_text(&self) -> (String, bool) {
+        if let Some(p) = self.pages.top() {
+            return (if p.loading() { t("Loading…") } else { t("Nothing found") }.into(), false);
+        }
         match (self.tab, &self.library) {
             (Tab::Library, None) => (t("Loading…").into(), false),
             (Tab::Library, Some(Err(Missing::SignIn))) => (t("Sign in to Jellyfin in Settings > Films & series").into(), false),
@@ -570,11 +621,16 @@ impl FilmsScreen {
         let shade = self.shade(&d.gfx);
         d.picture(shade, 0.0, 0.0, DESIGN_W, DESIGN_H, 1.0);
 
-        self.draw_tabs(d);
-        let typing = self.tab == Tab::Search && self.zone == Zone::Keyboard;
+        let typing = self.pages.is_empty() && self.tab == Tab::Search && self.zone == Zone::Keyboard;
         self.search.want_text_input(typing);
-        if self.tab == Tab::Search {
-            search::draw(d, &mut self.layout, &self.search, typing);
+        match self.pages.top() {
+            Some(p) => pages::draw_tabs(d, &mut self.layout, &mut self.images, p, self.zone == Zone::Tabs, TABS_TOP),
+            None => {
+                self.draw_tabs(d);
+                if self.tab == Tab::Search {
+                    search::draw(d, &mut self.layout, &self.search, typing);
+                }
+            }
         }
         if let Some(hero) = self.hero.clone().filter(|_| !typing) {
             let lines = sheet::lines(&hero, clock, crate::i18n::french());
@@ -589,6 +645,9 @@ impl FilmsScreen {
             sheet::draw(d, &mut self.layout, &mut self.images, &s, self.button_scroll);
         }
         self.draw_rows(d, now);
+        if let Some(p) = &self.panel {
+            panels::draw(d, &mut self.layout, p);
+        }
         self.pictures_waiting = self.images.frame_done(&mut d.gfx);
     }
 
@@ -621,11 +680,13 @@ impl FilmsScreen {
         let library = self.library.take();
         let found = std::mem::take(&mut self.discover);
         let searched = std::mem::take(&mut self.search);
-        let shelves = shelves_of(self.tab, &library, &found, &searched);
+        let pages = std::mem::take(&mut self.pages);
+        let shelves = shelves_of(self.tab, &library, &found, &searched, &pages);
         if shelves.is_empty() {
             self.library = library;
             self.discover = found;
             self.search = searched;
+            self.pages = pages;
             let (text, retry) = self.empty_text();
             let line = self.layout.fit(&d.fonts, &text, &EMPTY, DESIGN_W - 2.0 * EDGE);
             if let Some(words) = d.text(&line, &EMPTY) {
@@ -663,15 +724,138 @@ impl FilmsScreen {
         self.library = library;
         self.discover = found;
         self.search = searched;
+        self.pages = pages;
     }
 }
 
+// ---------- pages and panels (lots U4, U5: pages.rs, panels.rs) ----------
+
+impl FilmsScreen {
+    /// Opens a catalog page over the tabs (a tile's, a platform's, a person's): Loading… at once, its rows when the plugin answers. Discover's
+    /// tiles (lot U3) call it too.
+    pub fn open_page(&mut self, page: PageRef, name: String) {
+        let Some(plugin) = pages::catalog_plugin() else {
+            return crate::toast(t("No plugin gives a catalog").to_string(), true);
+        };
+        let key = pages::key_of(&page);
+        if self.push_page(Place::new(key.clone(), name, None, Some(plugin))) {
+            pages::load(key, Source::Ref(page));
+        }
+    }
+
+    /// A page over what shows, its rows' focus fresh; false when it is already on top
+    pub fn push_page(&mut self, place: Place) -> bool {
+        if !self.pages.push(place, &mut self.grid) {
+            return false;
+        }
+        self.zone = Zone::Rows;
+        self.set_hero(None);
+        true
+    }
+
+    /// Back on a page: the one under it shows again, its focus where it was
+    pub fn close_page(&mut self) {
+        if self.pages.pop(&mut self.grid) {
+            self.zone = Zone::Rows;
+            self.set_hero(None);
+        }
+    }
+
+    pub fn pages(&self) -> &Pages {
+        &self.pages
+    }
+
+    /// A page's rows came, or it failed (it closes, with why)
+    pub fn page_came(&mut self, key: &str, read: Result<lumen_plugin_api::Page, String>) {
+        match read {
+            Ok(page) => {
+                let on_top = self.pages.top().is_some_and(|p| p.key == key);
+                if let Some(p) = self.pages.find_mut(key) {
+                    p.came(page);
+                }
+                if on_top {
+                    self.grid.settle(shelves_of(self.tab, &self.library, &self.discover, &self.search, &self.pages));
+                }
+            }
+            Err(why) => {
+                crate::toast(why, true);
+                if self.pages.remove(key, &mut self.grid) {
+                    self.zone = Zone::Rows;
+                    self.set_hero(None);
+                }
+            }
+        }
+    }
+
+    /// the page's button for the hero, with the plugin it runs on
+    pub fn page_action(&self) -> Option<(&'static str, lumen_plugin_api::Run)> {
+        let p = self.pages.top()?;
+        let a = p.action_for(self.hero.as_ref()?)?;
+        Some((p.plugin?, a.run.clone()))
+    }
+
+    pub fn set_panel(&mut self, panel: Option<Panel>) {
+        self.panel = panel;
+    }
+
+    pub fn panel(&self) -> Option<&Panel> {
+        self.panel.as_ref()
+    }
+
+    pub fn panel_mut(&mut self) -> Option<&mut Panel> {
+        self.panel.as_mut()
+    }
+
+    /// A score was given: the card and its kept record show it (Rate's « ★ 8/10 », the poster's « ★ 8 »)
+    pub fn rated(&mut self, card: &str, score: u8) {
+        let mine = Some(Mine::Score(score as f32));
+        let set = |c: &mut Card| {
+            if c.key == card {
+                match (c.record.as_mut(), c.catalog.as_mut()) {
+                    (Some(r), _) => r.mine = mine,
+                    (None, Some(k)) => k.mine = mine,
+                    (None, None) => c.record = Some(Title { mine, ..Title::default() }),
+                }
+            }
+        };
+        if let Some(h) = self.hero.as_mut() {
+            set(h);
+        }
+        if let Some((rec, _, _)) = self.records.get_mut(card) {
+            rec.mine = mine;
+        }
+        if let Some(Ok(list)) = self.library.as_mut() {
+            list.iter_mut().flat_map(|sh| sh.cards.iter_mut()).for_each(set);
+        }
+    }
+
+    /// A title was requested: every row showing it says so, and the hero's record is read again (its seasons' chips)
+    pub fn requested(&mut self, kind: Kind, tmdb: &str) {
+        if let Some(Ok(list)) = self.library.as_mut() {
+            pages::mark_requested(list, kind, tmdb);
+        }
+        self.pages.iter_mut().for_each(|p| p.mark_requested(kind, tmdb));
+        self.records.retain(|_, (rec, _, _)| !(rec.kind == kind && rec.tmdb_id == tmdb));
+        if let Some(h) = self.hero.as_mut() {
+            pages::mark_card(h, kind, tmdb);
+        }
+        if self.hero.as_ref().and_then(|h| h.known()).is_some_and(|k| k.kind == kind && k.tmdb_id == tmdb) {
+            self.forget_record();
+        }
+    }
+}
+
+/// what shows: the page on top, else the tab's rows
 fn shelves_of<'a>(
     tab: Tab,
     library: &'a Option<Result<Vec<Shelf>, Missing>>,
     discover: &'a Discover,
     search: &'a Search,
+    pages: &'a Pages,
 ) -> &'a [Shelf] {
+    if let Some(p) = pages.top() {
+        return p.shelves();
+    }
     match (tab, library) {
         (Tab::Library, Some(Ok(list))) => list,
         (Tab::Discover, _) => discover.shelves(),
@@ -732,23 +916,6 @@ fn open_trailer(id: &str) {
     });
 }
 
-/// What a plugin's button asked for: a toast, or reading the title again; pages, forms and lists come with lots U4 and U5.
-fn follow(app: &mut App, label: &str, r: ActionResult) {
-    if let Some(e) = &r.error {
-        crate::toast(t(e).to_string(), true);
-    } else if let Some(text) = &r.toast {
-        crate::toast(t(text).to_string(), false);
-    }
-    if r.page.is_some() || r.form.is_some() || r.choice.is_some() {
-        crate::toast(ts("%s is not built yet", label), false);
-    }
-    if r.reload {
-        if let Some(f) = app.films.as_mut() {
-            f.forget_record();
-        }
-    }
-}
-
 fn clock_now(app: &App) -> Now {
     let at = crate::clock::local(if app.home.unix_now > 0 { app.home.unix_now } else { crate::clock::unix_now() });
     Now { hour: at.hour, minute: at.minute, twenty_four: app.home.twenty_four_hour }
@@ -784,6 +951,11 @@ impl App {
             Outcome::Close => self.close_films(),
             Outcome::Retry => load(),
             Outcome::Press(p) => self.films_press(p),
+            Outcome::PanelDone => {
+                if let Some(p) = self.films.as_mut().and_then(|f| f.panel.take()) {
+                    panels::finish(self, p);
+                }
+            }
         }
     }
 
@@ -797,22 +969,30 @@ impl App {
             }
             Press::Trailer(id) => open_trailer(&id),
             Press::Status(text) => crate::toast(text, false),
-            // the request and rating panels are lot U5
-            Press::Request(_) => crate::toast(ts("%s is not built yet", t("Request")), false),
-            Press::Rate(_) => crate::toast(ts("%s is not built yet", t("Rate")), false),
+            Press::Request(card) => panels::ask(self, &card),
+            Press::More(card) => panels::more(self, &card),
+            Press::Rate(card) => match (panels::rate(&card), self.films.as_mut()) {
+                (Some(p), Some(f)) => f.set_panel(Some(p)),
+                _ => {}
+            },
             Press::Action(i) => {
-                let (Some((plugin, action)), Some(reg)) = (self.films.as_ref().and_then(|f| f.action(i)), plugins::registry()) else { return };
-                let label = t(&action.label).to_string();
-                reg.run(plugin, &action.id, action.run.clone(), move |outcome| {
-                    post(move |app| {
-                        match outcome {
-                            Answer::Done(r) => follow(app, &label, r),
-                            Answer::Refused(why) => crate::toast(t(&why.message).to_string(), true),
-                            Answer::Failed(_) => crate::toast(t("The plugin did not answer").to_string(), true),
-                        }
-                        app.redraw = true;
-                    })
-                });
+                let Some((plugin, action)) = self.films.as_ref().and_then(|f| f.action(i)) else { return };
+                panels::run(plugin, &action.id, action.run.clone());
+            }
+            Press::Open(tile) => {
+                if let Some(f) = self.films.as_mut() {
+                    f.open_page(tile.page, tile.name);
+                }
+            }
+            Press::Cast(card) => match (pages::cast_place(&card), self.films.as_mut()) {
+                (Some(p), Some(f)) => {
+                    f.push_page(p);
+                }
+                _ => crate::toast(t("No cast listed for this title").to_string(), false),
+            },
+            Press::Page => {
+                let Some((plugin, run)) = self.films.as_ref().and_then(|f| f.page_action()) else { return };
+                panels::run(plugin, "page action", run);
             }
         }
     }
@@ -876,10 +1056,17 @@ pub fn shot(d: &mut Draw, out: Option<&str>, args: &[String]) -> i32 {
             now += search::SEARCH_AFTER_MS;
             continue;
         }
-        let Some(key) = crate::key_named(arg) else { continue };
-        if f.key(key, now) == Outcome::Close {
-            println!("closed");
-            return 0;
+        // `page`: a page over the fixture's catalog titles; `rate`, `seasons`, `quality`, `form`, `choice`: that panel (pages.rs, panels.rs)
+        if let Some(key) = crate::key_named(arg) {
+            if f.key(key, now) == Outcome::Close {
+                println!("closed");
+                return 0;
+            }
+        } else if arg == "page" {
+            let place = pages::fixture(f.shelves());
+            f.push_page(place);
+        } else if let Some(p) = panels::fixture(arg, f.hero()) {
+            f.set_panel(Some(p));
         }
         f.tick(now);
     }
@@ -1022,6 +1209,91 @@ mod tests {
         let t = Title { tmdb_id: "9".into(), kind: Kind::Tv, ..Title::default() };
         let r = title_ref(&Card::of_title(&t)).unwrap();
         assert_eq!((r.tmdb_id.as_deref(), r.here, r.file_id), (Some("9"), false, None));
+    }
+
+    fn catalog(id: &str, kind: Kind) -> Card {
+        Card::of_title(&Title { tmdb_id: id.into(), kind, title: id.into(), ..Title::default() })
+    }
+
+    #[test]
+    fn a_page_opens_over_the_tabs_and_back_gives_the_focus_back() {
+        let mut f = screen();
+        f.key(Key::Down, 10);
+        f.key(Key::Right, 20);
+        assert_eq!(f.focused().unwrap().key, "jf:b1");
+        let rows = vec![Shelf { id: "films".into(), label: "Films".into(), cards: vec![catalog("1", Kind::Movie), catalog("2", Kind::Tv)] }];
+        assert!(f.push_page(Place::new("pf:arte", "Arte", None, None)));
+        assert_eq!((f.zone(), f.empty_text().0.as_str(), f.hero().is_none()), (Zone::Rows, "Loading…", true));
+        f.page_came("pf:arte", Ok(lumen_plugin_api::Page { name: "Arte".into(), rows: vec![lumen_plugin_api::Row { id: "films".into(), label: "Films".into(), titles: Some(rows[0].cards.iter().filter_map(|c| c.catalog.clone()).collect()), tiles: None }], ..Default::default() }));
+        f.tick(1000);
+        assert_eq!(f.hero().unwrap().key, "t:movie1");
+        // its tabs are All, Films and Series
+        f.key(Key::Up, 1100);
+        f.key(Key::Up, 1200);
+        assert_eq!(f.zone(), Zone::Tabs);
+        f.key(Key::Right, 1300);
+        f.key(Key::Right, 1400);
+        assert_eq!(f.pages().top().unwrap().show, pages::Show::Series);
+        f.tick(2000);
+        assert_eq!(f.hero().unwrap().key, "t:tv2");
+        // Back closes the page, the focus is where it was
+        assert_eq!(f.key(Key::Back, 2100), Outcome::Stay);
+        assert!(f.pages().is_empty());
+        assert_eq!(f.focused().unwrap().key, "jf:b1");
+        assert_eq!(f.key(Key::Back, 2200), Outcome::Close);
+    }
+
+    #[test]
+    fn a_page_that_fails_closes() {
+        let mut f = screen();
+        f.push_page(Place::new("pp:1", "X", None, None));
+        f.page_came("pp:1", Err("down".into()));
+        assert!(f.pages().is_empty());
+        assert_eq!(f.focused().unwrap().key, "jf:a0");
+    }
+
+    #[test]
+    fn ok_on_a_tile_opens_its_page() {
+        let person = lumen_plugin_api::Person { id: "8".into(), name: "Zendaya".into(), ..Default::default() };
+        let tile = pages::person_card(&person);
+        let mut f = FilmsScreen::fixed(vec![Shelf { id: "cast".into(), label: "Cast".into(), cards: vec![tile] }]);
+        f.tick(0);
+        assert!(f.buttons().is_empty());
+        assert!(matches!(f.key(Key::Ok, 10), Outcome::Press(Press::Open(t)) if t.name == "Zendaya"));
+    }
+
+    #[test]
+    fn the_pages_button_sits_before_cast_on_the_titles_it_is_for() {
+        let mut f = screen();
+        let mut place = Place::new("pg", "P", Some(vec![Shelf { id: "s".into(), label: "S".into(), cards: vec![catalog("1", Kind::Tv)] }]), Some("cine"));
+        place.action = Some(lumen_plugin_api::PageAction {
+            label: "Request the missing ones".into(),
+            applies: std::sync::Arc::new(|t| t.availability == Availability::None),
+            run: std::sync::Arc::new(|_| Ok(Default::default())),
+        });
+        f.push_page(place);
+        f.tick(1000);
+        assert_eq!(f.buttons(), [Button::Request, Button::Page("Request the missing ones".into()), Button::Cast, Button::Rate]);
+        assert!(f.page_action().is_some());
+        // once requested, the button leaves it
+        f.requested(Kind::Tv, "1");
+        assert_eq!(f.buttons()[0], Button::Status("Requested".into()));
+        assert!(f.page_action().is_none());
+    }
+
+    #[test]
+    fn a_panel_has_the_keys_until_back_or_ok() {
+        let mut f = screen();
+        let card = f.hero().unwrap().clone();
+        f.set_panel(panels::rate(&card));
+        assert_eq!(f.key(Key::Right, 10), Outcome::Stay);
+        assert_eq!(f.focused().unwrap().key, "jf:a0", "the rows did not move");
+        assert_eq!(f.key(Key::Ok, 20), Outcome::PanelDone);
+        assert_eq!(f.key(Key::Back, 30), Outcome::Stay);
+        assert!(f.panel().is_none());
+        f.rated("jf:a0", 8);
+        assert_eq!(f.hero().unwrap().mine(), Some(8.0));
+        assert_eq!(sheet::button_text(&Button::Rate, f.hero().unwrap(), &|_| String::new()), "★ 8/10");
     }
 
     #[test]
