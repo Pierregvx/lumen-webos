@@ -1,3 +1,4 @@
+use crate::i18n::{later, t};
 use serde_json::Value;
 
 pub const HIDDEN_IDS: [&str; 2] = ["com.samrenfrew.lumen.native", "google.assistant.promo"];
@@ -16,15 +17,15 @@ const GEAR: &str = "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03
 const PICTURE: &str = "M3.5 5.5h17v11h-17zM8 20h8M12 16.5V20";
 const INPUTS: &str = "M3.5 7.5h17v7.2a2 2 0 0 1-2 2h-3.2l-1 2.3H9.7l-1-2.3H5.5a2 2 0 0 1-2-2zM8 10.5v2.4M12 10.5v2.4M16 10.5v2.4";
 const BUILTINS: [(&str, &str, [f32; 3], &str); 3] = [
-    (SETTINGS_TILE, "Settings", [0.541, 0.553, 0.6], GEAR),
-    ("com.palm.app.settings", "TV Settings", [0.302, 0.306, 0.424], PICTURE),
-    (INPUTS_TILE, "Inputs", [0.227, 0.392, 0.784], INPUTS),
+    (SETTINGS_TILE, later("Settings"), [0.541, 0.553, 0.6], GEAR),
+    ("com.palm.app.settings", later("TV Settings"), [0.302, 0.306, 0.424], PICTURE),
+    (INPUTS_TILE, later("Inputs"), [0.227, 0.392, 0.784], INPUTS),
 ];
 
 pub fn with_builtins(mut apps: Vec<App>) -> Vec<App> {
     for (id, title, color, glyph) in BUILTINS {
         if !apps.iter().any(|a| a.id == id) {
-            apps.push(App { id: id.into(), title: title.into(), icon: Icon::Glyph(glyph), color: Some(color) });
+            apps.push(App { id: id.into(), title: t(title).into(), icon: Icon::Glyph(glyph), color: Some(color) });
         }
     }
     apps
@@ -93,7 +94,7 @@ pub fn listed(launch_points: &Value, known: &[Known]) -> Vec<App> {
             Some(App { id: id.into(), title: known.map_or_else(|| without_tagline(title).to_string(), |k| k.title.clone()), icon, color: known.and_then(|k| k.color) })
         })
         .collect();
-    with_builtins(installed)
+    with_builtins(crate::films::with_tile(installed))
 }
 
 pub fn in_order(apps: &[App], ids: &[String]) -> Vec<App> {

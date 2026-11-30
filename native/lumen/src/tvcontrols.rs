@@ -1,3 +1,4 @@
+use crate::i18n::{t, tn};
 use crate::root;
 use std::sync::Mutex;
 
@@ -20,34 +21,34 @@ fn before_any_read() -> Controls {
 
 pub fn picture_label(mode: &str) -> &str {
     match mode {
-        "vivid" => "Vivid",
-        "normal" => "Standard",
-        "eco" => "Eco",
-        "cinema" => "Cinema",
-        "sports" => "Sports",
-        "game" => "Game",
-        "filmMaker" => "FILMMAKER",
-        "expert1" => "Expert (bright room)",
-        "expert2" => "Expert (dark room)",
-        "hdrEffect" => "HDR Effect",
-        "hdrStandard" => "HDR Standard",
-        "hdrCinema" => "HDR Cinema",
-        "hdrGame" => "HDR Game",
+        "vivid" => t("Vivid"),
+        "normal" => t("Standard"),
+        "eco" => t("Eco"),
+        "cinema" => t("Cinema"),
+        "sports" => t("Sports"),
+        "game" => t("Game"),
+        "filmMaker" => t("FILMMAKER"),
+        "expert1" => t("Expert (bright room)"),
+        "expert2" => t("Expert (dark room)"),
+        "hdrEffect" => t("HDR Effect"),
+        "hdrStandard" => t("HDR Standard"),
+        "hdrCinema" => t("HDR Cinema"),
+        "hdrGame" => t("HDR Game"),
         other => other,
     }
 }
 
 pub fn sound_label(mode: &str) -> &str {
     match mode {
-        "standard" => "Standard",
-        "news" => "Clear Voice",
-        "movie" => "Cinema",
-        "music" => "Music",
-        "sports" => "Sports",
-        "game" => "Game Optimizer",
-        "aiSound" => "AI Sound",
-        "aiSoundPlus" => "AI Sound Pro",
-        "custom" => "Custom",
+        "standard" => t("Standard"),
+        "news" => t("Clear Voice"),
+        "movie" => t("Cinema"),
+        "music" => t("Music"),
+        "sports" => t("Sports"),
+        "game" => t("Game Optimizer"),
+        "aiSound" => t("AI Sound"),
+        "aiSoundPlus" => t("AI Sound Pro"),
+        "custom" => t("Custom"),
         other => other,
     }
 }
@@ -129,10 +130,10 @@ pub fn set_sleep_timer(minutes: &str, then: impl FnOnce(Result<(), String>) + Se
 
 pub fn sleep_label(minutes: &str) -> String {
     match minutes.parse::<u32>() {
-        Ok(m) if m >= 60 && m % 60 == 0 => format!("{} hr", m / 60),
-        Ok(m) if m >= 60 => format!("{} hr {} min", m / 60, m % 60),
-        Ok(m) => format!("{m} min"),
-        Err(_) => "Off".to_string(),
+        Ok(m) if m >= 60 && m % 60 == 0 => tn("{n} hr", m / 60),
+        Ok(m) if m >= 60 => format!("{} {}", tn("{n} hr", m / 60), tn("{n} min", m % 60)),
+        Ok(m) => tn("{n} min", m),
+        Err(_) => t("Off").to_string(),
     }
 }
 

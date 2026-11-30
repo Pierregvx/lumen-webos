@@ -1,4 +1,4 @@
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ClockFormat {
@@ -43,6 +43,8 @@ pub struct Settings {
     pub home_preview: bool,
     pub guide_preview: bool,
     pub preview_sound: bool,
+    pub home_inputs: bool,
+    pub language: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -99,6 +101,8 @@ impl Settings {
             home_preview: false,
             guide_preview: false,
             preview_sound: false,
+            home_inputs: true,
+            language: "auto".into(),
         }
     }
 
@@ -170,15 +174,60 @@ impl Settings {
             home_preview: saved["homePreview"].as_bool() == Some(true),
             guide_preview: saved["guidePreview"].as_bool() == Some(true),
             preview_sound: saved["guideSound"].as_bool() == Some(true),
+            home_inputs: saved["homeInputs"].as_bool() != Some(false),
+            language: saved["language"].as_str().filter(|l| !l.is_empty()).unwrap_or("auto").to_string(),
             idle_seconds: saved["idleSeconds"].as_u64().filter(|s| [0, 30, 60, 120, 300].contains(s)).map_or(defaults.idle_seconds, |s| s as u32),
             dock_hide_seconds: saved["dockHideSeconds"].as_u64().filter(|s| [0, 10, 30, 60].contains(s)).map_or(defaults.dock_hide_seconds, |s| s as u32),
         })
     }
 }
 
+/// The settings inside a saved copy: the web app wraps them in `{"version": 1, "config": {…}}`, an older copy may not.
+fn config_of(whole: &Value) -> Option<&Map<String, Value>> {
+    whole.get("config").and_then(Value::as_object).or_else(|| whole.as_object())
+}
+
+fn config_of_mut(whole: &mut Value) -> Option<&mut Map<String, Value>> {
+    if whole.get("config").is_some_and(Value::is_object) {
+        return whole["config"].as_object_mut();
+    }
+    whole.as_object_mut()
+}
+
+/// What to write to the shared `lumen-config.json` after a change here. The web app writes the same file, so the copy
+/// on the TV (`latest`, just read again) may hold its changes since this app last read it (`base`). The answer is that
+/// copy with only the keys this app changed (from `base` to `edited`) put in or taken out, so neither app undoes the
+/// other's. With no readable copy on the TV, it is `edited` as it stands.
+pub fn merged(base: &Value, edited: &Value, latest: Option<&Value>) -> Value {
+    let Some(latest) = latest.filter(|l| config_of(l).is_some()) else { return edited.clone() };
+    let Some(after) = config_of(edited) else { return latest.clone() };
+    let nothing = Map::new();
+    let before = config_of(base).unwrap_or(&nothing);
+    let mut whole = latest.clone();
+    let Some(into) = config_of_mut(&mut whole) else { return edited.clone() };
+    for (key, value) in after {
+        if before.get(key) != Some(value) {
+            into.insert(key.clone(), value.clone());
+        }
+    }
+    for key in before.keys().filter(|key| !after.contains_key(*key)) {
+        into.remove(key);
+    }
+    whole
+}
+
+/// Where this app stands with the shared copy: what it last read from or wrote to the TV, and whether a write is
+/// under way. Changes made meanwhile wait for it and go in the next one.
+#[derive(Default)]
+pub struct Shared {
+    pub read: Value,
+    pub writing: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn the_copy_the_web_app_keeps_on_the_tv_is_read_from_inside_its_wrapper() {
@@ -233,6 +282,40 @@ mod tests {
         assert_eq!((saved.saver_immich, saved.saver_sources.as_str(), saved.saver_seconds, saved.immich_recent_days, saved.saver_forecast), (true, "immich:recent|immich:favorites", 60, 90, Forecast::Large));
         let odd = Settings::parse(r#"{"ambient":"/etc/passwd","ambientSeconds":7,"immichRecentDays":1000,"ambientOn":true}"#).unwrap();
         assert_eq!((odd.saver_immich, odd.saver_sources.as_str(), odd.saver_seconds, odd.immich_recent_days), (true, "immich:recent", 30, 180));
+    }
+
+    #[test]
+    fn plugged_in_inputs_show_on_the_home_row_until_switched_off() {
+        assert!(Settings::parse(r#"{}"#).unwrap().home_inputs);
+        assert!(Settings::parse(r#"{"homeInputs":"no"}"#).unwrap().home_inputs);
+        assert!(!Settings::parse(r#"{"homeInputs":false}"#).unwrap().home_inputs);
+    }
+
+    #[test]
+    fn a_change_here_keeps_what_the_web_app_changed_since_it_was_read() {
+        let base = json!({"version": 1, "config": {"appIds": ["a", "b"], "firstRow": 6, "hideNames": false, "folders": []}});
+        let mut edited = base.clone();
+        edited["config"]["appIds"] = json!(["b", "a"]);
+        edited["config"].as_object_mut().unwrap().remove("folders");
+        let latest = json!({"version": 1, "config": {"appIds": ["a", "b"], "firstRow": 7, "hideNames": false, "folders": [], "jellyfin": {"url": "x"}}});
+        assert_eq!(merged(&base, &edited, Some(&latest)), json!({"version": 1, "config": {"appIds": ["b", "a"], "firstRow": 7, "hideNames": false, "jellyfin": {"url": "x"}}}));
+    }
+
+    #[test]
+    fn a_key_both_apps_changed_takes_this_apps_value_and_one_only_the_web_changed_keeps_the_webs() {
+        let base = json!({"config": {"hideNames": false, "showWeather": true}});
+        let edited = json!({"config": {"hideNames": true, "showWeather": true}});
+        let latest = json!({"config": {"hideNames": false, "showWeather": false}});
+        assert_eq!(merged(&base, &edited, Some(&latest)), json!({"config": {"hideNames": true, "showWeather": false}}));
+    }
+
+    #[test]
+    fn with_no_copy_on_the_tv_or_none_read_before_the_change_is_written_as_it_stands() {
+        let edited = json!({"version": 1, "config": {"hideNames": true}});
+        assert_eq!(merged(&json!({"config": {}}), &edited, None), edited);
+        assert_eq!(merged(&json!({"config": {}}), &edited, Some(&json!("broken"))), edited);
+        let unwrapped_latest = json!({"firstRow": 5});
+        assert_eq!(merged(&Value::Null, &edited, Some(&unwrapped_latest)), json!({"firstRow": 5, "hideNames": true}));
     }
 
     #[test]

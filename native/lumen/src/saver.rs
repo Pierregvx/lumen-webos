@@ -1,3 +1,4 @@
+use crate::i18n::t;
 use crate::compose::{self, Placed};
 use crate::draw::{Decoded, Draw, Style};
 use crate::ffi::*;
@@ -419,7 +420,7 @@ impl Saver {
         let large = self.forecast == Forecast::Large;
         if let Some(w) = self.weather.clone().filter(|_| self.weather_line && !large) {
             let temp = d.text(&format!("{}°", w.temp), &LINE);
-            let cond = d.text(&w.label, &LINE);
+            let cond = d.text(t(&w.label), &LINE);
             let width = WEATHER_ICON + 10.0 + temp.map_or(0.0, |t| t.advance) + cond.map_or(0.0, |c| 12.0 + c.advance);
             let x = RIGHT - width;
             let icon = d.glyph(weather::icon(w.kind, w.day), WEATHER_ICON as i32, 1.8);
@@ -492,11 +493,11 @@ pub struct Large {
 }
 
 pub fn rain_note(hours: &[weather::Hour], twenty_four_hour: bool) -> Option<String> {
-    hours.iter().find(|h| h.rain >= RAIN_LIKELY).map(|h| format!("Rain from {}", hour_text(&h.t, twenty_four_hour)))
+    hours.iter().find(|h| h.rain >= RAIN_LIKELY).map(|h| format!("{} {}", t("Rain from"), hour_text(&h.t, twenty_four_hour)))
 }
 
 pub fn high_low(w: &Weather) -> Option<String> {
-    Some(format!("High {}°\u{2002}Low {}°", w.high?, w.low?))
+    Some(format!("{} {}°\u{2002}{} {}°", t("High"), w.high?, t("Low"), w.low?))
 }
 
 impl Large {
@@ -530,7 +531,7 @@ impl Large {
             t.draw(d, left + 60.0, now_top + baseline_in(56, 56.0), alpha);
         }
         let mut y = now_top + 56.0;
-        if let Some(t) = d.text(&w.label, &CAST_TEMP) {
+        if let Some(t) = d.text(crate::i18n::t(&w.label), &CAST_TEMP) {
             t.draw(d, left, y + 10.0 + baseline_in(26, line_of(26)), alpha);
             y += 10.0 + line_of(26);
         }

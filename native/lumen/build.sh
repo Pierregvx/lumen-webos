@@ -14,6 +14,7 @@ export LUMEN_SDL_INCLUDE="$LUMEN_SYSROOT/usr/include/SDL2"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/build/target}"
 FEATURES=webos
 [ "$LUMEN_DEV" = 0 ] || FEATURES=webos,dev
+[ -z "$LUMEN_NATIVE_PLUGINS" ] || FEATURES=$FEATURES,plugins
 cd "$HERE"
 cargo build --release --locked --target $TARGET --features "$FEATURES"
 cp "$CARGO_TARGET_DIR/$TARGET/release/lumen" "$PKG/"

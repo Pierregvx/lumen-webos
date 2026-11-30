@@ -251,12 +251,14 @@ impl crate::App {
         let t = self.unix_minute();
         let mut shown = Vec::new();
         if self.settings.live_tv_row && !self.live.channels.is_empty() {
-            shown.push(LiveShown { id: GUIDE_TILE.to_string(), number: String::new(), name: "Guide".to_string(), logo: None, now: None, next: None, loading: false });
+            shown.push(LiveShown { id: GUIDE_TILE.to_string(), number: String::new(), name: crate::i18n::t("Guide").to_string(), logo: None, now: None, next: None, loading: false });
             for c in livetv::row(&self.live.channels, &self.settings) {
                 let on = livetv::now_next_at(self.live.listings.get(&c.signal).map(Vec::as_slice), t);
                 let logo = c.logo_path.as_ref().and_then(|p| self.live.logos.get(p)).cloned();
                 shown.push(LiveShown { now: on.now.cloned(), next: on.next.cloned(), loading: self.live.pending.contains(&c.signal), logo, id: c.id, number: c.number, name: c.name });
             }
+        } else if let Some(iptv) = self.iptv_shown(t) {
+            shown = iptv;
         }
         self.live.shown_minute = t / 60;
         self.home.set_live(&mut self.draw, shown, crate::ticks());
@@ -304,7 +306,7 @@ impl crate::App {
         livetv::open_channel(&asked, move |opened| {
             if let Err(why) = opened {
                 note!("watch {}: {}", channel_id, why);
-                post(move |app| app.home.toast(&format!("Couldn't open {name}"), true, crate::ticks()));
+                post(move |app| app.home.toast(&crate::i18n::ts("Couldn't open %s", &name), true, crate::ticks()));
             }
         });
     }

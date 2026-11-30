@@ -1,3 +1,4 @@
+use crate::i18n::{later, t, ts};
 use crate::anim::{Anim, EASE, EASE_OUT, EASE_SCROLL, EASE_VEIL};
 use crate::apps::background_of;
 use crate::draw::{decoded, Decoded, Draw, Glass, Plate, Style};
@@ -8,6 +9,9 @@ use crate::settings::Forecast;
 use crate::text::Shadow;
 use crate::weather::{self, Weather};
 use serde_json::{json, Value};
+
+#[path = "resume.rs"]
+pub mod resume;
 
 pub const COLS: usize = 6;
 const PLATE_MARGIN: f32 = 70.0;
@@ -140,7 +144,7 @@ const TRASH: &str = "M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 
 const MINUS: &str = "M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM8 12h8";
 const FOLDER: &str = "M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z";
 const OPEN_DOT: f32 = 10.0;
-pub const TOP_ITEMS: [(&str, &str, &str); 3] = [("controls", "Control Center", SLIDERS), ("settings", "Settings", GEAR), ("inputs", "Inputs", INPUTS)];
+pub const TOP_ITEMS: [(&str, &str, &str); 3] = [("controls", later("Control Center"), SLIDERS), ("settings", later("Settings"), GEAR), ("inputs", later("Inputs"), INPUTS)];
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Shown {
@@ -174,6 +178,7 @@ pub enum Action {
     FolderOut(String),
     Guide,
     Channel(String),
+    Resume(String),
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -302,6 +307,7 @@ pub struct Home {
     pub preview_loading: Option<String>,
     live_offset: Anim,
     pub dock: bool,
+    resume: resume::Row,
 }
 
 pub fn place(index: usize, bar_count: usize, cols: usize) -> (usize, usize) {
@@ -544,6 +550,7 @@ impl Home {
             preview_loading: None,
             live_offset: Anim::still(0.0),
             dock: false,
+            resume: resume::Row::new(),
         }
     }
 
@@ -673,7 +680,7 @@ impl Home {
     }
 
     fn live_focused(&self) -> bool {
-        self.engaged && self.in_live && self.zone == Zone::Rows
+        self.engaged && self.in_live && !self.resume.on && self.zone == Zone::Rows
     }
 
     fn lower(&self) -> bool {
@@ -685,7 +692,7 @@ impl Home {
             return None;
         }
         let shown = &self.live.get(self.live_at)?.shown;
-        if shown.id == GUIDE_TILE {
+        if shown.id == GUIDE_TILE || crate::iptv_row::is_iptv(&shown.id) {
             return None;
         }
         let offset = live_offset(self.live_at, self.live.len(), self.live_slot);
@@ -737,12 +744,13 @@ impl Home {
     }
 
     fn live_top(&self) -> f32 {
-        row_top(self.row_count()) + LIVE_TITLE_H
+        row_top(self.row_count()) + LIVE_TITLE_H + self.resume_height()
     }
 
     fn shift_for(&self, row: usize) -> f32 {
         if self.in_live {
-            (BAR_TILES_TOP - GRID_TOP).max(self.live_top() - GRID_BOTTOM + LIVE_BELOW)
+            let top = if self.resume.on { self.resume_top() } else { self.live_top() };
+            (BAR_TILES_TOP - GRID_TOP).max(top - GRID_BOTTOM + LIVE_BELOW)
         } else {
             lower_shift(row)
         }
@@ -762,6 +770,7 @@ impl Home {
             live.tile.focus.set(if live_shown && at == self.live_at { 1.0 } else { 0.0 });
         }
         self.live_offset.set(live_offset(self.live_at, self.live.len(), self.live_slot));
+        self.resume_settle();
         self.veil_fade.set(slid);
         self.drop.set(slid);
         self.place_rows();
@@ -805,6 +814,7 @@ impl Home {
         }
         let offset = live_offset(self.live_at, self.live.len(), self.live_slot);
         self.live_offset.go(offset, self.ms(look.scroll_ms), &EASE_SCROLL, now);
+        self.resume_animate(d, now);
         let (row, col) = self.place_of(self.focus);
         if row == 0 {
             self.shine_x.go(tile_centre(col), self.ms(look.scroll_ms), &EASE_SCROLL, now);
@@ -850,7 +860,12 @@ impl Home {
         if self.zone != Zone::Rows || self.in_live {
             return false;
         }
-        self.moving.is_some() || self.tiles.get(self.focus).is_some_and(|t| t.app.inside.is_none())
+        self.moving.is_some() || self.tiles.get(self.focus).is_some_and(Self::can_move)
+    }
+
+    /// An app can be moved, removed or put in a folder; a folder or a plugged-in input's tile cannot.
+    fn can_move(tile: &Tile) -> bool {
+        tile.app.inside.is_none() && !tile.app.id.starts_with(crate::inputs::TILE_PREFIX)
     }
 
     pub fn hold(&mut self, d: &Draw, now: u32) {
@@ -860,7 +875,7 @@ impl Home {
             Zone::Rows if self.engaged => {
                 if self.moving.is_some() {
                     self.open_menu(false);
-                } else if let Some(tile) = self.tiles.get(self.focus).filter(|t| t.app.inside.is_none()) {
+                } else if let Some(tile) = self.tiles.get(self.focus).filter(|t| Self::can_move(t)) {
                     self.moving = Some(tile.app.id.clone());
                 }
             }
@@ -987,15 +1002,11 @@ impl Home {
             };
         }
         if self.in_live {
-            return self.live_key(key);
+            return if self.resume.on { self.resume_key(key) } else { self.live_key(key) };
         }
         let row = self.place_of(self.focus).0;
         match key {
-            Key::Down if row + 1 == self.row_count() && !self.live.is_empty() => {
-                self.in_live = true;
-                self.live_at = self.place_of(self.focus).1.min(self.live.len() - 1);
-                self.focus_changed = true;
-            }
+            Key::Down if row + 1 == self.row_count() && !(self.live.is_empty() && self.resume.is_empty()) => self.into_lower_rows(),
             Key::Ok => return self.open_focused(),
             Key::Up if row == 0 => {
                 self.zone = Zone::Top;
@@ -1017,6 +1028,7 @@ impl Home {
         match key {
             Key::Left if self.live_at > 0 => self.live_at -= 1,
             Key::Right if self.live_at + 1 < self.live.len() => self.live_at += 1,
+            Key::Up if self.up_into_resume() => {}
             Key::Up => {
                 self.in_live = false;
                 self.focus = first_of(last_row, self.bar_count, self.cols) + self.live_at.min(row_len(last_row, self.tiles.len(), self.bar_count, self.cols).max(1) - 1);
@@ -1236,6 +1248,7 @@ impl Home {
             || self.tiles.iter().any(|t| t.focus.busy(now))
             || self.live.iter().any(|l| l.tile.focus.busy(now))
             || self.live_offset.busy(now)
+            || self.resume_moving(now)
             || self.preview_loading.is_some()
             || self.top_focus.iter().any(|a| a.busy(now))
             || (self.moving.is_some() && !self.reduce_motion)
@@ -1247,6 +1260,7 @@ impl Home {
         if self.engaged {
             match self.zone {
                 Zone::Top => focused.push(json!({"part": "pill", "label": TOP_ITEMS[self.top_index].1, "index": self.top_index, "in": "top"})),
+                Zone::Rows if self.in_live && self.resume.on => focused.extend(self.resume_where()),
                 Zone::Rows if self.in_live => {
                     if let Some(live) = self.live.get(self.live_at) {
                         focused.push(json!({"part": "tile", "label": live.tile.app.title, "id": live.shown.id, "index": self.live_at, "in": "Live TV"}));
@@ -1280,16 +1294,17 @@ impl Home {
 
     fn menu_label(&self, item: MenuItem) -> &'static str {
         match item {
-            MenuItem::Uninstall if self.menu.confirm => "Press OK again to uninstall",
-            MenuItem::Uninstall => "Uninstall App",
-            MenuItem::Remove => "Remove from Home Screen",
-            MenuItem::AddToFolder => "Add to Folder",
+            MenuItem::Uninstall if self.menu.confirm => t("Press OK again to uninstall"),
+            MenuItem::Uninstall => t("Uninstall App"),
+            MenuItem::Remove => t("Remove from Home Screen"),
+            MenuItem::AddToFolder => t("Add to Folder"),
             MenuItem::Into(at) => FOLDER_PRESETS[at],
-            MenuItem::TakeOut => "Take out of Folder",
+            MenuItem::TakeOut => t("Take out of Folder"),
         }
     }
 
     pub fn hidden(&mut self, d: &mut Draw) {
+        self.resume_hidden(d);
         d.let_go(|key| !key.starts_with("icon:"));
     }
 
@@ -1322,6 +1337,9 @@ impl Home {
             folder_picture(inside)
         } else if let Some(glyph) = tile.app.glyph {
             glyph_picture(glyph)
+        } else if tile.app.id.starts_with(crate::inputs::TILE_PREFIX) {
+            let icon = tile.app.icon_file.as_deref().and_then(decoded);
+            icon.map_or_else(|| Self::monogram(d, &tile.app.title), |icon| crate::inputs::tile_picture(&icon, TILE_H as usize))
         } else {
             let from_file = tile.app.icon_file.as_deref().and_then(decoded);
             if let Some(icon) = &from_file {
@@ -1344,7 +1362,7 @@ impl Home {
         p.set3(c"u_bg", tile.bg);
         p.set3(c"u_shadow", shadow);
         p.set1(c"u_focus", focus);
-        p.set1(c"u_wide", if tile.app.inside.is_some() || tile.app.id.starts_with(CHANNEL_PREFIX) { 1.0 } else { 0.0 });
+        p.set1(c"u_wide", if tile.app.inside.is_some() || tile.app.id.starts_with(CHANNEL_PREFIX) || tile.app.id.starts_with(resume::PREFIX) { 1.0 } else { 0.0 });
     }
 
     fn resting_tile(d: &mut Draw, tile: &mut Tile, icon: Tex, shade: f32) -> Tex {
@@ -1580,7 +1598,7 @@ impl Home {
                 temp.draw(d, x, WEATHER_BASELINE, alpha);
                 x += temp.advance + 12.0;
             }
-            if let Some(cond) = d.text(&w.label, &WEATHER_LINE) {
+            if let Some(cond) = d.text(t(&w.label), &WEATHER_LINE) {
                 cond.draw(d, x, WEATHER_BASELINE, alpha);
             }
         }
@@ -1686,7 +1704,7 @@ impl Home {
             let g = 28.0 * scale;
             d.inked_picture(icon, cx - g / 2.0, cy - g / 2.0, g, g, [1.0, 1.0, 1.0, 0.62 * alpha]);
             if f > 0.0 && !self.panel_open && self.lab.is_none() {
-                if let Some(text) = d.text(label, &PILL_LABEL) {
+                if let Some(text) = d.text(t(label), &PILL_LABEL) {
                     let x = if at == TOP_ITEMS.len() - 1 { pill_left(at) + PILL - text.advance } else { cx - text.advance / 2.0 };
                     text.draw(d, x, PILL_LABEL_BASELINE, f * alpha);
                 }
@@ -1835,6 +1853,7 @@ impl Home {
                 Self::resting_tile(d, &mut live.tile, icon, shade);
             }
         }
+        self.resume_prepare(d, now);
         let (lens, gloss) = self.bar_plates(d);
 
         d.gfx.into_screen();
@@ -1868,6 +1887,7 @@ impl Home {
             glEnable(GL_BLEND);
             glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
         }
+        self.draw_resume_backdrop(d, now);
         let in_lab = self.lab.is_some();
         if !in_lab {
             self.draw_forecast(d, status_alpha);
@@ -1876,6 +1896,7 @@ impl Home {
         let focus_row = self.place_of(self.focus).0;
         let lifted = self.moving.as_ref().and_then(|id| self.tiles.iter().position(|t| &t.app.id == id));
         self.draw_live(d, now);
+        self.draw_resume(d, now);
         let rows = self.row_count();
         for row in (0..rows).rev() {
             if row == 0 && self.sharp.tex != 0 {
@@ -1904,7 +1925,7 @@ impl Home {
         }
         if self.moving.is_some() && self.zone == Zone::Rows {
             let hint = Style { px: 26, weight: "500", spacing_em: 0.0, feature: "", ink: INK_ON_PHOTO, shadows: &TEXT_SHADOW };
-            if let Some(text) = d.text("Move with the arrows · OK to drop · Hold OK for more", &hint) {
+            if let Some(text) = d.text(t("Move with the arrows · OK to drop · Hold OK for more"), &hint) {
                 text.draw(d, DESIGN_W / 2.0 - text.advance / 2.0, 120.0 + 26.0, 1.0);
             }
         }
@@ -1952,14 +1973,14 @@ impl Home {
                 None => {
                     d.let_go(|key| key == icon_key(&id) || key == tile_key(&id) || key.starts_with(&format!("{}:", tile_key(&id))));
                     let color = (id != GUIDE_TILE).then(|| crate::card::colour_of(&s.name));
-                    let title = if id == GUIDE_TILE { "Guide".to_string() } else { s.name.clone() };
+                    let title = if id == GUIDE_TILE { t("Guide").to_string() } else { s.name.clone() };
                     Tile { bg: color.unwrap_or(TILE_WITHOUT_COLOUR), app: Shown { id, title, icon_file: s.logo.clone(), glyph: None, color, inside: None }, focus: Anim::still(0.0) }
                 }
             };
             self.live.push(LiveTile { shown: s, tile });
         }
         self.live_slot = slot;
-        if self.live.is_empty() && self.in_live {
+        if self.live.is_empty() && self.in_live && !self.resume.on {
             self.in_live = false;
             self.focus = first_of(self.row_count() - 1, self.bar_count, self.cols);
         }
@@ -1987,7 +2008,7 @@ impl Home {
             return;
         }
         let lit = self.live_focused() || !self.engaged;
-        if let Some(title) = d.text("Live TV", &ROW_TITLE) {
+        if let Some(title) = d.text(t("Live TV"), &ROW_TITLE) {
             title.draw(d, ROWS_EDGE, top - LIVE_TITLE_ABOVE, if lit { 1.0 } else { 0.72 });
         }
         let offset = self.live_offset.at(now);
@@ -2008,7 +2029,7 @@ impl Home {
                 let icon = d.glyph(GUIDE_GLYPH, (TILE_H * 0.58) as i32, 1.6);
                 d.inked_picture(icon, x + w / 2.0 - g / 2.0, y + h / 2.0 - g / 2.0, g, g, [INK_ON_PHOTO[0], INK_ON_PHOTO[1], INK_ON_PHOTO[2], 1.0]);
                 if f > 0.0 && !self.hide_names {
-                    if let Some(text) = d.text("Guide", &TILE_LABEL) {
+                    if let Some(text) = d.text(t("Guide"), &TILE_LABEL) {
                         text.draw(d, left + TILE_W / 2.0 - text.advance / 2.0, top + GRID_LABEL_BELOW - GRID_LABEL_RISE * f, f);
                     }
                 }
@@ -2051,9 +2072,9 @@ impl Home {
         }
         let title = match (&shown.now, &shown.next) {
             (Some(now), _) => now.title.clone(),
-            (None, Some(_)) => "Off air".to_string(),
-            (None, None) if shown.loading => "Loading…".to_string(),
-            (None, None) => "No guide data".to_string(),
+            (None, Some(_)) => t("Off air").to_string(),
+            (None, None) if shown.loading => t("Loading…").to_string(),
+            (None, None) => t("No guide data").to_string(),
         };
         if let Some(text) = d.text_fit(&title, &INFO_TITLE, LIVE_INFO_W) {
             text.draw(d, left, top + 61.0, alpha);
@@ -2074,13 +2095,13 @@ impl Home {
                     left_text.draw(d, x, times_baseline, 0.9 * alpha);
                 }
                 if let Some(next) = next {
-                    if let Some(text) = d.text_fit(&format!("Next {} · {}", clock(next.start), next.title), &INFO_LINE, LIVE_INFO_W) {
+                    if let Some(text) = d.text_fit(&format!("{} {} · {}", t("Next"), clock(next.start), next.title), &INFO_LINE, LIVE_INFO_W) {
                         text.draw(d, left, top + 134.0, 0.7 * alpha);
                     }
                 }
             }
             (None, Some(next)) => {
-                if let Some(text) = d.text(&format!("Starts at {}", clock(next.start)), &INFO_LINE) {
+                if let Some(text) = d.text(&ts("Starts at %s", &clock(next.start)), &INFO_LINE) {
                     text.draw(d, left, times_baseline, 0.9 * alpha);
                 }
             }

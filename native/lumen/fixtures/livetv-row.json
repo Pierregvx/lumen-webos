@@ -1,0 +1,93 @@
+{
+ "version": 1,
+ "channels": [
+  {
+   "id": "jf:0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+   "number": "1",
+   "name": "Canal Un",
+   "logo": "http://jellyfin.invalid/Items/0a1b2c3d4e5f60718293a4b5c6d7e8f9/Images/Primary?fillHeight=200&quality=90&tag=f1x70a1b2c3d",
+   "now": {
+    "title": "Le journal du soir",
+    "start": 1795553100,
+    "end": 1795555800
+   },
+   "next": {
+    "title": "Le grand film",
+    "start": 1795555800,
+    "end": 1795562400
+   }
+  },
+  {
+   "id": "jf:1b2c3d4e5f60718293a4b5c6d7e8f90a",
+   "number": "2",
+   "name": "Deux",
+   "logo": "http://jellyfin.invalid/Items/1b2c3d4e5f60718293a4b5c6d7e8f90a/Images/Primary?fillHeight=200&quality=90&tag=f1x71b2c3d4e",
+   "now": {
+    "title": "Questions pour un soir",
+    "start": 1795552020,
+    "end": 1795555620
+   },
+   "next": {
+    "title": "Magazine",
+    "start": 1795555620,
+    "end": 1795559220
+   }
+  },
+  {
+   "id": "jf:2c3d4e5f60718293a4b5c6d7e8f90a1b",
+   "number": "3",
+   "name": "Trois Régions",
+   "logo": "http://jellyfin.invalid/Items/2c3d4e5f60718293a4b5c6d7e8f90a1b/Images/Primary?fillHeight=200&quality=90&tag=f1x72c3d4e5f",
+   "now": {
+    "title": "Météo des régions",
+    "start": 1795554720,
+    "end": 1795555320
+   },
+   "next": {
+    "title": "Documentaire : la mer",
+    "start": 1795555320,
+    "end": 1795558920
+   }
+  },
+  {
+   "id": "jf:3d4e5f60718293a4b5c6d7e8f90a1b2c",
+   "number": "5",
+   "name": "Arte Fixture",
+   "logo": null,
+   "now": {
+    "title": "Concert du dimanche",
+    "start": 1795552620,
+    "end": 1795558020
+   },
+   "next": null
+  },
+  {
+   "id": "jf:4e5f60718293a4b5c6d7e8f90a1b2c3d",
+   "number": "6",
+   "name": "Six",
+   "logo": "http://jellyfin.invalid/Items/4e5f60718293a4b5c6d7e8f90a1b2c3d/Images/Primary?fillHeight=200&quality=90&tag=f1x74e5f6071",
+   "now": {
+    "title": "Série policière",
+    "start": 1795554420,
+    "end": 1795557420
+   },
+   "next": {
+    "title": "Série policière",
+    "start": 1795557420,
+    "end": 1795560420
+   }
+  },
+  {
+   "id": "jf:5f60718293a4b5c6d7e8f90a1b2c3d4e",
+   "number": "13",
+   "name": "Cinéma +",
+   "logo": "http://jellyfin.invalid/Items/5f60718293a4b5c6d7e8f90a1b2c3d4e/Images/Primary?fillHeight=200&quality=90&tag=f1x75f607182",
+   "now": null,
+   "next": {
+    "title": "Le film de minuit",
+    "start": 1795557600,
+    "end": 1795564800
+   }
+  }
+ ]
+}

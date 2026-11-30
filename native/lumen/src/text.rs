@@ -1,4 +1,4 @@
-use crate::ffi::{lumen_text_free, lumen_text_line};
+use crate::ffi::{lumen_text_free, lumen_text_line, lumen_text_width};
 use std::ffi::CString;
 use std::path::Path;
 use std::ptr;
@@ -47,8 +47,22 @@ impl Fonts {
         self.file(weight).contains("/fonts/sf-")
     }
 
+    fn other_script() -> &'static str {
+        ["/usr/share/fonts/LG_Smart_UI_Devanagari.ttf", "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf"].into_iter().find(|p| Path::new(p).exists()).unwrap_or("")
+    }
+
+    /// The line's advance as `line` would give it, from shaping only (layout.rs measures with it, so measuring draws nothing)
+    pub fn width(&self, text: &str, px: i32, weight: &str, letter_spacing: f32, feature: &str) -> Option<f32> {
+        if text.is_empty() {
+            return Some(0.0);
+        }
+        let (font, other, feature, utf8) = (CString::new(self.file(weight)).ok()?, CString::new(Self::other_script()).ok()?, CString::new(feature).ok()?, CString::new(text).ok()?);
+        let w = unsafe { lumen_text_width(font.as_ptr(), other.as_ptr(), px, letter_spacing, feature.as_ptr(), utf8.as_ptr()) };
+        (w >= 0).then_some(w as f32)
+    }
+
     pub fn line(&self, text: &str, px: i32, weight: &str, letter_spacing: f32, feature: &str) -> Option<Line> {
-        let other_script = ["/usr/share/fonts/LG_Smart_UI_Devanagari.ttf", "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf"].into_iter().find(|p| Path::new(p).exists()).unwrap_or("");
+        let other_script = Self::other_script();
         let (font, other, feature, utf8) = (CString::new(self.file(weight)).ok()?, CString::new(other_script).ok()?, CString::new(feature).ok()?, CString::new(text).ok()?);
         let (mut pixels, mut w, mut h) = (ptr::null_mut(), 0, 0);
         if unsafe { lumen_text_line(font.as_ptr(), other.as_ptr(), px, letter_spacing, feature.as_ptr(), utf8.as_ptr(), &mut pixels, &mut w, &mut h) } == 0 || pixels.is_null() {

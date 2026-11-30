@@ -7,9 +7,14 @@ publish = false
 [features]
 webos = []
 dev = []
+# the plugins built in: the crate native/lumen/plugins links to (gitignored), or LUMEN_NATIVE_PLUGINS (build.rs, src/plugins.rs)
+plugins = ["dep:serde"]
 
 [dependencies]
 serde_json = "1"
+lumen-plugin-api = { path = "../lumen-plugin-api" }
+# for the plugins' own types: a plugin may use only what Lumen depends on (its own Cargo.toml is read by its tests, not by this build)
+serde = { version = "1", features = ["derive"], optional = true }
 
 [build-dependencies]
 cc = "1"
@@ -18,5 +23,6 @@ cc = "1"
 opt-level = 2
 lto = true
 codegen-units = 1
-panic = "abort"
+# unwind, not abort: the plugin registry catches a plugin's panic (src/plugins.rs); measured in docs/plans/native-films.md
+panic = "unwind"
 strip = true

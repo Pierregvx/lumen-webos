@@ -1,8 +1,10 @@
+use crate::i18n::{t, tn, ts};
 use crate::anim::{Anim, EASE_GROW, EASE_IN, EASE_OUT};
 use crate::look::Look;
 use crate::draw::{decoded, Draw, Glass, Style};
 use crate::gfx::{Tex, DESIGN_W};
 use crate::home::{pill_left, Key};
+use crate::home_assistant::{self, Home};
 use crate::inputs::{self, Input};
 use crate::root::{PICTURE_MODES, SOUND_MODES};
 use crate::text::Shadow;
@@ -40,6 +42,9 @@ enum Cell {
     Backlight,
     Eye,
     Restart,
+    Lights,
+    Speaker,
+    Play,
 }
 
 type Grid = &'static [&'static [(Cell, usize)]];
@@ -51,6 +56,9 @@ const GRID: Grid = &[
     SMALL_ROW,
     &[(Cell::Backlight, 3), (Cell::Eye, 1)],
 ];
+/// with Home Assistant (home_assistant.rs), a row under the backlight: the living-room lights, the speaker's volume, play
+const HOME_GRID: Grid = &[GRID[0], GRID[1], GRID[2], GRID[3], &[(Cell::Lights, 1), (Cell::Speaker, 2), (Cell::Play, 1)]];
+const HOME_LIGHTS_GRID: Grid = &[GRID[0], GRID[1], GRID[2], GRID[3], &[(Cell::Lights, 1)]];
 const QUICK_GRID: Grid = &[
     &[(Cell::Sound, 2), (Cell::Picture, 2)],
     &[(Cell::Backlight, 3), (Cell::Eye, 1)],
@@ -68,6 +76,7 @@ const QUICK_TOP: f32 = 64.0;
 const CONTROLS_W: f32 = 4.0 * UNIT + 3.0 * GAP;
 const INPUTS_W: f32 = 3.0 * UNIT + 2.0 * GAP;
 const CAPTION_H: f32 = 30.0;
+const AIR_H: f32 = 30.0;
 const OPT_H: f32 = 72.0;
 const OPT_GAP: f32 = 12.0;
 const PILL_PAD: f32 = 18.0;
@@ -106,6 +115,7 @@ const CAPTION_SHADOW: [Shadow; 1] = [Shadow { drop: 2, blur: 10, strength: 0.6 }
 const NAME: Style = Style { px: 22, weight: "600", spacing_em: 0.0, feature: "", ink: WHITE, shadows: &GLASS_INK_SHADOW };
 const SUB: Style = Style { weight: "400", ..NAME };
 const NUMBER: Style = Style { weight: "500", ..NAME };
+const AIR: Style = Style { px: 20, weight: "500", ..CAPTION };
 const CAPTION: Style = Style { shadows: &CAPTION_SHADOW, ..NAME };
 
 const SPEAKER: &str = "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11";
@@ -117,6 +127,9 @@ const IMAGE: &str = "M3.5 5h17v14h-17zM3.5 15.5l5-5 4 4 3-3 5 5M15.5 9.3a.8.8 0 
 const POWER: &str = "M12 3.5v8M7 6.5a7.5 7.5 0 1 0 10 0";
 const RESTART: &str = "M19 12a7 7 0 1 1-2.2-5.1M19 4.5V8h-3.5";
 const SUN: &str = "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4";
+const LAMP: &str = "M9.5 18h5M10.5 21h3M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z";
+const PLAY: &str = "M8 5.5v13l10.5-6.5z";
+const PAUSE: &str = "M8.5 5.5v13M15.5 5.5v13";
 const EYE: &str = "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z";
 const STAND_IN_ICON: &str = "hdmigeneric.png";
 
@@ -155,9 +168,18 @@ fn send_waiting_backlight(only: Option<u64>) {
     if let Some(level) = level {
         tvcontrols::set_backlight(level, |done| {
             if done.is_err() {
-                toast_later("Couldn't change the backlight");
+                toast_later(t("Couldn't change the backlight"));
             }
         });
+    }
+}
+
+/// The Control Center's grid with the Home row when the picks server has Home Assistant; Quick Settings keeps its own.
+fn grid_for(base: Grid, home: Option<&Home>) -> Grid {
+    match home {
+        Some(h) if base == GRID || base == HOME_GRID || base == HOME_LIGHTS_GRID => if h.speaker.is_some() { HOME_GRID } else { HOME_LIGHTS_GRID },
+        None if base == HOME_GRID || base == HOME_LIGHTS_GRID => GRID,
+        _ => base,
     }
 }
 
@@ -193,16 +215,19 @@ fn cell_index(grid: Grid, cell: Cell) -> usize {
 
 fn cell_label(cell: Cell) -> &'static str {
     match cell {
-        Cell::Sound => "Sound",
-        Cell::Picture => "Picture",
-        Cell::Clock => "Clock",
-        Cell::Sleep => "Sleep",
-        Cell::Art => "Screensaver",
-        Cell::ScreenOff => "Screen off",
-        Cell::Settings => "All settings",
-        Cell::Backlight => "Backlight",
-        Cell::Eye => "Eye Comfort",
-        Cell::Restart => "Restart",
+        Cell::Sound => t("Sound"),
+        Cell::Picture => t("Picture"),
+        Cell::Clock => t("Clock"),
+        Cell::Sleep => t("Sleep"),
+        Cell::Art => t("Screensaver"),
+        Cell::ScreenOff => t("Screen off"),
+        Cell::Settings => t("All settings"),
+        Cell::Backlight => t("Backlight"),
+        Cell::Eye => t("Eye Comfort"),
+        Cell::Restart => t("Restart"),
+        Cell::Lights => t("Living room lights"),
+        Cell::Speaker => t("Speaker"),
+        Cell::Play => t("Play"),
     }
 }
 
@@ -227,9 +252,9 @@ fn list_glyph(cell: Cell) -> &'static str {
 
 fn clock_label(format: &str) -> &'static str {
     match format {
-        "12h" => "12-hour",
-        "24h" => "24-hour",
-        _ => "Auto",
+        "12h" => t("12-hour"),
+        "24h" => t("24-hour"),
+        _ => t("Auto"),
     }
 }
 
@@ -372,11 +397,13 @@ pub struct ControlCenter {
     input_lifts: Vec<Anim>,
     drawn_at_rest: bool,
     closing: bool,
+    home: Option<Home>,
 }
 
 impl Drop for ControlCenter {
     fn drop(&mut self) {
         send_waiting_backlight(None);
+        home_assistant::send_waiting_volume(None);
     }
 }
 
@@ -384,7 +411,10 @@ impl ControlCenter {
     pub fn new(kind: Kind, clock_format: &str, now: u32) -> ControlCenter {
         let panel = ControlCenter::fresh(kind, clock_format, now);
         match &panel.kind {
-            Kind::Controls => tvcontrols::read_all(),
+            Kind::Controls => {
+                tvcontrols::read_all();
+                home_assistant::refresh();
+            }
             Kind::Inputs(ids) => {
                 let (ids, shown) = (ids.clone(), panel.inputs.clone());
                 inputs::read(move |read| match read {
@@ -394,7 +424,7 @@ impl ControlCenter {
                         }
                         crate::wake();
                     }
-                    Err(_) => toast_later("Could not read the inputs"),
+                    Err(_) => toast_later(t("Could not read the inputs")),
                 });
             }
         }
@@ -402,7 +432,7 @@ impl ControlCenter {
     }
 
     fn fresh(kind: Kind, clock_format: &str, now: u32) -> ControlCenter {
-        let cells = GRID.iter().map(|r| r.len()).sum::<usize>().max(QUICK_GRID.iter().map(|r| r.len()).sum());
+        let cells = HOME_GRID.iter().map(|r| r.len()).sum::<usize>().max(QUICK_GRID.iter().map(|r| r.len()).sum());
         let mut lifts = vec![Anim::still(0.0); cells];
         lifts[0] = Anim::still(1.0);
         let shown = match &kind {
@@ -430,6 +460,7 @@ impl ControlCenter {
             input_lifts: Vec::new(),
             drawn_at_rest: false,
             closing: false,
+            home: None,
         }
     }
 
@@ -441,7 +472,17 @@ impl ControlCenter {
     }
 
     pub fn key(&mut self, d: &Draw, key: Key, now: u32) -> Outcome {
+        self.show_home(home_assistant::shown());
         self.react(key, now, d.look.focus_ms)
+    }
+
+    /// Home Assistant's state as it is now: the Home row comes or goes with it, and focus stays on a row that is there.
+    fn show_home(&mut self, home: Option<Home>) {
+        self.grid = grid_for(self.grid, home.as_ref());
+        self.home = home;
+        if self.row >= self.grid.len() {
+            self.go_to(self.grid.len() - 1, self.x);
+        }
     }
 
     fn react(&mut self, key: Key, now: u32, focus_ms: f32) -> Outcome {
@@ -534,6 +575,10 @@ impl ControlCenter {
                 backlight_soon(level);
                 Outcome::Stay
             }
+            Key::Left | Key::Right if cell == Cell::Speaker => {
+                home_assistant::nudge_volume(if key == Key::Left { -home_assistant::VOLUME_STEP } else { home_assistant::VOLUME_STEP });
+                Outcome::Stay
+            }
             Key::Left | Key::Right => {
                 let cells = self.grid[self.row];
                 let i = cells.iter().position(|c| c.0 == cell).unwrap_or(0);
@@ -544,7 +589,7 @@ impl ControlCenter {
                 Outcome::Stay
             }
             Key::Up if self.row == 0 => Outcome::Close,
-            Key::Down if self.row == self.grid.len() - 1 && self.grid == GRID => self.double_down(now),
+            Key::Down if self.row == self.grid.len() - 1 && self.grid != QUICK_GRID => self.double_down(now),
             Key::Down if self.row == self.grid.len() - 1 => Outcome::Stay,
             Key::Up => {
                 self.go_to(self.row - 1, start);
@@ -566,7 +611,7 @@ impl ControlCenter {
                 tvcontrols::set_eye_comfort(on, move |done| {
                     if done.is_err() {
                         tvcontrols::patch(|c| c.eye_comfort = !on);
-                        toast_later("Couldn't change Eye Comfort");
+                        toast_later(t("Couldn't change Eye Comfort"));
                     }
                 });
                 Outcome::Stay
@@ -580,12 +625,20 @@ impl ControlCenter {
             Cell::ScreenOff => {
                 tvcontrols::screen_off(|done| {
                     if done.is_err() {
-                        toast_later("Couldn't turn the screen off (it needs the Homebrew Channel)");
+                        toast_later(t("Couldn't turn the screen off (it needs the Homebrew Channel)"));
                     }
                 });
                 Outcome::Close
             }
-            Cell::Backlight => Outcome::Stay,
+            Cell::Backlight | Cell::Speaker => Outcome::Stay,
+            Cell::Lights => {
+                home_assistant::toggle_plugs();
+                Outcome::Stay
+            }
+            Cell::Play => {
+                home_assistant::toggle_play();
+                Outcome::Stay
+            }
             Cell::Restart if !self.restart_asked => {
                 self.restart_asked = true;
                 Outcome::Stay
@@ -593,7 +646,7 @@ impl ControlCenter {
             Cell::Restart => {
                 crate::root::reboot(|done| {
                     if done.is_err() {
-                        toast_later("Couldn't restart the TV (it needs the Homebrew Channel)");
+                        toast_later(t("Couldn't restart the TV (it needs the Homebrew Channel)"));
                     }
                 });
                 Outcome::Close
@@ -647,7 +700,7 @@ impl ControlCenter {
                 tvcontrols::set_sound_mode(&value, move |done| {
                     if done.is_err() {
                         tvcontrols::patch(|c| c.sound = before);
-                        toast_later("This TV didn't accept that sound mode");
+                        toast_later(t("This TV didn't accept that sound mode"));
                     }
                 });
                 Outcome::Stay
@@ -656,7 +709,7 @@ impl ControlCenter {
                 tvcontrols::patch(|c| c.picture = value.clone());
                 tvcontrols::set_picture_mode(&value, |done| match done {
                     Ok(()) => tvcontrols::read_backlight(),
-                    Err(_) => toast_later("Couldn't change the picture mode"),
+                    Err(_) => toast_later(t("Couldn't change the picture mode")),
                 });
                 Outcome::Stay
             }
@@ -666,7 +719,7 @@ impl ControlCenter {
                 tvcontrols::set_sleep_timer(&value, move |done| {
                     if done.is_err() {
                         tvcontrols::patch(|c| c.sleep = before);
-                        toast_later("Couldn't set the sleep timer");
+                        toast_later(t("Couldn't set the sleep timer"));
                     }
                 });
                 Outcome::Stay
@@ -722,6 +775,22 @@ impl ControlCenter {
 
     pub fn closing(&self) -> bool {
         self.closing
+    }
+
+    /// The remote's Source button pressed again while the Inputs panel is open: the next input, and round from the last to the
+    /// first, as LG's own list does. False when this is not the Inputs panel.
+    pub fn next_input(&mut self, now: u32, focus_ms: f32) -> bool {
+        if !matches!(self.kind, Kind::Inputs(_)) || self.closing {
+            return false;
+        }
+        self.settle(now);
+        let count = self.inputs.lock().ok().and_then(|l| l.as_ref().map(Vec::len)).unwrap_or(0);
+        if count > 0 {
+            self.input_index = (self.input_index + 1) % count;
+        }
+        self.bottom_down = None;
+        self.lift_focused(now, focus_ms);
+        true
     }
 
     pub fn closed(&self, now: u32) -> bool {
@@ -781,23 +850,43 @@ impl ControlCenter {
         Self::glass(d, cx, cy, w * k, h * k, f, alpha);
         match cell {
             Cell::Sound | Cell::Picture | Cell::Clock | Cell::Sleep => Self::row_inside(d, &self.tile_row(cell, values), cx, cy, k, alpha),
-            Cell::Backlight => {
-                let fill = backlight_fill(d, w, h, values.backlight);
-                d.picture(fill, cx - w * k / 2.0, cy - h * k / 2.0, w * k, h * k, (FILL_UNFOCUSED + (1.0 - FILL_UNFOCUSED) * f) * alpha);
-                let left = -w / 2.0 + 22.0;
-                Self::mark(d, SUN, 34, cx + (left + 17.0) * k, cy, k, GLYPH_INK, GLYPH_ALPHA * alpha);
-                if let Some(text) = d.text(cell_label(cell), &NAME) {
-                    text.draw_scaled(d, cx + (left + 34.0 + 12.0) * k, cy + 8.0 * k, k, alpha);
-                }
-                if let Some(text) = d.text(&values.backlight.to_string(), &NUMBER) {
-                    text.draw_scaled(d, cx + (w / 2.0 - 26.0) * k - text.advance * k, cy + 8.0 * k, k, alpha);
-                }
+            Cell::Backlight => Self::slider(d, SUN, cell_label(cell), values.backlight, (cx, cy, w, h), k, f, alpha),
+            Cell::Speaker => {
+                let Some(sp) = self.home.as_ref().and_then(|h| h.speaker.as_ref()) else { return };
+                Self::slider(d, SPEAKER, &sp.name, sp.volume, (cx, cy, w, h), k, f, alpha);
             }
             _ => {
-                let on = cell == Cell::Eye && values.eye_comfort;
-                Self::mark(d, circle_glyph(cell), 44, cx, cy, k, if on { ACCENT_ON } else { GLYPH_INK }, if on { alpha } else { GLYPH_ALPHA * alpha });
+                let (glyph, on) = match cell {
+                    Cell::Lights => (LAMP, self.home.as_ref().is_some_and(|h| h.plugs.1 > 0)),
+                    Cell::Play if self.home.as_ref().is_some_and(Home::playing) => (PAUSE, true),
+                    Cell::Play => (PLAY, false),
+                    _ => (circle_glyph(cell), cell == Cell::Eye && values.eye_comfort),
+                };
+                Self::mark(d, glyph, 44, cx, cy, k, if on { ACCENT_ON } else { GLYPH_INK }, if on { alpha } else { GLYPH_ALPHA * alpha });
             }
         }
+    }
+
+    /// A bar with its fill: the backlight, or the speaker's volume.
+    fn slider(d: &mut Draw, glyph: &'static str, name: &str, level: i32, (cx, cy, w, h): (f32, f32, f32, f32), k: f32, f: f32, alpha: f32) {
+        let fill = backlight_fill(d, w, h, level);
+        d.picture(fill, cx - w * k / 2.0, cy - h * k / 2.0, w * k, h * k, (FILL_UNFOCUSED + (1.0 - FILL_UNFOCUSED) * f) * alpha);
+        let left = -w / 2.0 + 22.0;
+        Self::mark(d, glyph, 34, cx + (left + 17.0) * k, cy, k, GLYPH_INK, GLYPH_ALPHA * alpha);
+        let number = d.text(&level.to_string(), &NUMBER);
+        let room = w / 2.0 - 26.0 - number.as_ref().map_or(0.0, |n| n.advance) - 12.0 - (left + 34.0 + 12.0);
+        // on the short bar a long name does not fit beside the level: it goes, and the caption names the speaker
+        if let Some(text) = d.text(name, &NAME).filter(|t| t.advance <= room) {
+            text.draw_scaled(d, cx + (left + 34.0 + 12.0) * k, cy + 8.0 * k, k, alpha);
+        }
+        if let Some(text) = number {
+            text.draw_scaled(d, cx + (w / 2.0 - 26.0) * k - text.advance * k, cy + 8.0 * k, k, alpha);
+        }
+    }
+
+    /// The air under the Home row, when Home Assistant has some.
+    fn air(&self) -> Option<String> {
+        self.home.as_ref().filter(|h| !h.air.is_empty() && self.grid != QUICK_GRID).map(|h| home_assistant::air_line(&h.air))
     }
 
     fn caption(&self, values: &Controls) -> Option<String> {
@@ -805,9 +894,19 @@ impl ControlCenter {
             return None;
         }
         match cell_at(self.grid, self.row, self.x).0 {
-            Cell::Restart if self.restart_asked => Some("Press OK again".to_string()),
-            Cell::Eye => Some(format!("Eye Comfort: {}", if values.eye_comfort { "On" } else { "Off" })),
+            Cell::Restart if self.restart_asked => Some(t("Press OK again").to_string()),
+            Cell::Eye => Some(ts("Eye Comfort: %s", if values.eye_comfort { t("On") } else { t("Off") })),
             cell @ (Cell::Settings | Cell::Art | Cell::ScreenOff | Cell::Restart) => Some(cell_label(cell).to_string()),
+            Cell::Lights => self.home.as_ref().map(|h| match h.plugs {
+                (count, on) if on > 0 => ts("Living room lights: On (%s)", &format!("{on}/{count}")),
+                _ => t("Living room lights: Off").to_string(),
+            }),
+            Cell::Speaker => self.home.as_ref().and_then(|h| h.speaker.as_ref().map(|sp| format!("{}: {}", sp.name, tn("volume {n}", sp.volume)))),
+            Cell::Play => self.home.as_ref().and_then(|h| h.speaker.as_ref().map(|sp| match (h.playing(), [sp.title.as_deref(), sp.artist.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" – ")) {
+                (true, now) if !now.is_empty() => format!("{}: {now}", sp.name),
+                (true, _) => format!("{}: {}", sp.name, t("Playing")),
+                _ => format!("{}: {}", sp.name, t("Paused")),
+            })),
             _ => None,
         }
     }
@@ -848,9 +947,16 @@ impl ControlCenter {
                 let f = self.lifts[cell_index(self.grid, cell)].at(now);
                 self.draw_cell(d, cell, cx, cy, outer, f, grow_alpha * grid_alpha, &values);
             }
+            let below = top + self.grid.len() as f32 * (UNIT + GAP);
+            let air = self.air();
+            if let Some(text) = air.as_deref().and_then(|line| d.text(line, &AIR)) {
+                let (cx, cy) = place(left + CONTROLS_W / 2.0, below + AIR_H / 2.0 - GAP / 2.0);
+                text.draw_scaled(d, cx - text.advance * outer / 2.0, cy + 7.0 * outer, outer, 0.85 * grow_alpha * grid_alpha);
+            }
+            let below = below + if air.is_some() { AIR_H } else { 0.0 };
             if let Some(caption) = self.caption(&values) {
                 if let Some(text) = d.text(&caption, &CAPTION) {
-                    let (cx, cy) = place(left + CONTROLS_W / 2.0, top + self.grid.len() as f32 * (UNIT + GAP) + CAPTION_H / 2.0);
+                    let (cx, cy) = place(left + CONTROLS_W / 2.0, below + CAPTION_H / 2.0);
                     text.draw_scaled(d, cx - text.advance * outer / 2.0, cy + 8.0 * outer, outer, grow_alpha * grid_alpha);
                 }
             }
@@ -906,7 +1012,7 @@ impl ControlCenter {
         let (grown, grow_alpha) = self.grown(INPUTS_BUTTON, now, &d.look);
         let (left, top) = (DESIGN_W - self.corner.0 - INPUTS_W, self.corner.1);
         if shown.is_empty() {
-            if let Some(text) = d.text("No inputs selected: add some in Settings > Sources", &CAPTION) {
+            if let Some(text) = d.text(t("No inputs selected: add some in Settings > Sources"), &CAPTION) {
                 let (cx, cy) = grown.at(left + INPUTS_W / 2.0, top + CAPTION_H / 2.0);
                 text.draw_scaled(d, cx - text.advance * grown.s / 2.0, cy + 8.0 * grown.s, grown.s, grow_alpha);
             }
@@ -928,6 +1034,9 @@ impl ControlCenter {
     }
 
     pub fn draw(&mut self, d: &mut Draw, now: u32) {
+        if self.kind == Kind::Controls && self.menu.is_none() {
+            self.show_home(home_assistant::shown());
+        }
         self.settle(now);
         self.lift_focused(now, d.look.focus_ms);
         match self.kind {
@@ -971,7 +1080,7 @@ impl ControlCenter {
 }
 
 fn backlight_fill(d: &mut Draw, w: f32, h: f32, percent: i32) -> Tex {
-    let key = format!("shape:backlight:{percent}");
+    let key = format!("shape:backlight:{w}:{percent}");
     if let Some(picture) = d.pictures.find(&key) {
         return picture;
     }
@@ -1134,12 +1243,97 @@ mod tests {
     fn inputs_open_the_one_chosen_and_up_past_the_first_closes() {
         let mut p = ControlCenter::fresh(Kind::Inputs(Vec::new()), "auto", 0);
         *p.inputs.lock().unwrap() = Some(vec![
-            Input { app_id: "com.webos.app.livetv".into(), label: "Live TV".into(), icon: "tv.png".into() },
-            Input { app_id: "com.webos.app.hdmi1".into(), label: "Chromecast".into(), icon: "HDMI_1.png".into() },
+            Input { app_id: "com.webos.app.livetv".into(), label: "Live TV".into(), icon: "tv.png".into(), connected: true },
+            Input { app_id: "com.webos.app.hdmi1".into(), label: "Chromecast".into(), icon: "HDMI_1.png".into(), connected: true },
         ]);
         assert_eq!(press(&mut p, &[Key::Down, Key::Ok], 0), Outcome::Open("com.webos.app.hdmi1".into()));
         assert_eq!(press(&mut p, &[Key::Down], 5000), Outcome::Stay);
         assert_eq!(press(&mut p, &[Key::Down], 5100), Outcome::CloseDown);
         assert_eq!(press(&mut p, &[Key::Up, Key::Up], 9000), Outcome::Close);
+    }
+
+    #[test]
+    fn the_source_button_moves_down_the_inputs_and_round() {
+        let mut p = ControlCenter::fresh(Kind::Inputs(Vec::new()), "auto", 0);
+        *p.inputs.lock().unwrap() = Some(vec![
+            Input { app_id: "com.webos.app.livetv".into(), label: "Live TV".into(), icon: "tv.png".into(), connected: true },
+            Input { app_id: "com.webos.app.hdmi1".into(), label: "Chromecast".into(), icon: "HDMI_1.png".into(), connected: true },
+        ]);
+        assert!(p.next_input(0, 100.0));
+        assert_eq!(press(&mut p, &[Key::Ok], 500), Outcome::Open("com.webos.app.hdmi1".into()));
+        assert!(p.next_input(1000, 100.0));
+        assert_eq!(press(&mut p, &[Key::Ok], 1500), Outcome::Open("com.webos.app.livetv".into()));
+        let mut c = ControlCenter::fresh(Kind::Controls, "auto", 0);
+        assert!(!c.next_input(0, 100.0));
+    }
+
+    fn fake_home() -> Home {
+        home_assistant::parse(&std::fs::read(format!("{}/fixtures/home.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn no_server_means_no_home_row_and_control_center_opens_as_before() {
+        let mut p = panel();
+        p.show_home(None);
+        assert_eq!(p.grid, GRID);
+        assert_eq!(p.air(), None);
+        press(&mut p, &[Key::Down, Key::Down, Key::Down], 0);
+        assert_eq!(cell_at(p.grid, p.row, p.x).0, Cell::Backlight);
+        assert_eq!(press(&mut p, &[Key::Down], 5000), Outcome::Stay);
+        assert_eq!(press(&mut p, &[Key::Down], 5400), Outcome::CloseDown);
+    }
+
+    #[test]
+    fn the_home_row_sits_under_the_backlight_with_the_lights_the_speaker_and_play() {
+        let mut p = panel();
+        p.show_home(Some(fake_home()));
+        assert_eq!(p.grid, HOME_GRID);
+        assert_eq!(p.air().as_deref(), Some("21.5° · 42 % · CO₂ 482 ppm · PM2.5 8"));
+        press(&mut p, &[Key::Down, Key::Down, Key::Down, Key::Down], 0);
+        assert_eq!(cell_at(p.grid, p.row, p.x).0, Cell::Lights);
+        assert_eq!(p.caption(&tvcontrols::values()).as_deref(), Some("Living room lights: Off"));
+        press(&mut p, &[Key::Right], 0);
+        assert_eq!(cell_at(p.grid, p.row, p.x).0, Cell::Speaker);
+        assert_eq!(p.caption(&tvcontrols::values()).as_deref(), Some("Living room: volume 24"));
+        let mut p = panel();
+        p.show_home(Some(fake_home()));
+        press(&mut p, &[Key::Down, Key::Down, Key::Right, Key::Right, Key::Right, Key::Down, Key::Down], 0);
+        assert_eq!(cell_at(p.grid, p.row, p.x).0, Cell::Play, "Restart, then Eye Comfort, then play: Left and Right on a bar move its level");
+        assert_eq!(p.caption(&tvcontrols::values()).as_deref(), Some("Living room: Paused"));
+        p.home.as_mut().unwrap().speaker.as_mut().unwrap().state = "playing".into();
+        p.home.as_mut().unwrap().plugs = (4, 3);
+        assert_eq!(p.caption(&tvcontrols::values()).as_deref(), Some("Living room: Clair de lune – Debussy"));
+        press(&mut p, &[Key::Up], 0);
+        assert_eq!(cell_at(p.grid, p.row, p.x).0, Cell::Eye, "Up from play keeps the column");
+        let mut p = panel();
+        p.show_home(Some(fake_home()));
+        p.home.as_mut().unwrap().plugs = (4, 3);
+        press(&mut p, &[Key::Down, Key::Down, Key::Down, Key::Down], 0);
+        assert_eq!(p.caption(&tvcontrols::values()).as_deref(), Some("Living room lights: On (3/4)"));
+        assert_eq!(press(&mut p, &[Key::Down], 5000), Outcome::Stay);
+        assert_eq!(press(&mut p, &[Key::Down], 5400), Outcome::CloseDown, "two Downs from the Home row still reach the glass bar");
+    }
+
+    #[test]
+    fn without_a_speaker_the_row_has_the_lights_only_and_the_row_goes_when_home_assistant_does() {
+        let mut p = panel();
+        let mut h = fake_home();
+        h.speaker = None;
+        p.show_home(Some(h));
+        assert_eq!(p.grid, HOME_LIGHTS_GRID);
+        press(&mut p, &[Key::Down, Key::Down, Key::Down, Key::Down], 0);
+        assert_eq!(cell_at(p.grid, p.row, p.x).0, Cell::Lights);
+        p.show_home(None);
+        assert_eq!((p.grid, p.row), (GRID, 3));
+        assert_eq!(cell_at(p.grid, p.row, p.x).0, Cell::Backlight);
+    }
+
+    #[test]
+    fn quick_settings_never_shows_the_home_row() {
+        let mut q = ControlCenter::fresh(Kind::Controls, "auto", 0);
+        q.grid = QUICK_GRID;
+        q.show_home(Some(fake_home()));
+        assert_eq!(q.grid, QUICK_GRID);
+        assert_eq!(q.air(), None);
     }
 }

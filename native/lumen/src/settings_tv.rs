@@ -1,3 +1,4 @@
+use crate::i18n::{later, t};
 use crate::{bus, root};
 use serde_json::{json, Value};
 use std::cmp::Ordering;
@@ -7,7 +8,7 @@ const INPUT_STATUS: &str = "luna://com.webos.service.eim/getAllInputStatus";
 const APP_LOAD_STATUS: &str = "luna://com.webos.applicationManager/getAppLoadStatus";
 const LIVE_TV: &str = "com.webos.app.livetv";
 const SIDE_LISTING: &str = "https://raw.githubusercontent.com/samrenfrew/lumen-webos/hbc-repo/stable/apps.json";
-const STILL_BUSY: &str = "Still working on the last change. Try again when it finishes.";
+const STILL_BUSY: &str = later("Still working on the last change. Try again when it finishes.");
 const FALLBACK_INPUT_ICON: &str = "hdmigeneric.png";
 
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -71,23 +72,23 @@ impl TvState {
     pub fn native_why(&self) -> &'static str {
         match self.native.as_str() {
             "ok" => "",
-            "no-lumen" => "No Lumen build is installed where the TV scripts look for it.",
-            "no-block" => "This TV's app manager cannot be made to read a replacement Home app, so this cannot work here.",
-            "no-lghome" => "LG Home's app folder is not where the TV scripts look for it. Left alone.",
-            _ => "The TV did not say.",
+            "no-lumen" => t("No Lumen build is installed where the TV scripts look for it."),
+            "no-block" => t("This TV's app manager cannot be made to read a replacement Home app, so this cannot work here."),
+            "no-lghome" => t("LG Home's app folder is not where the TV scripts look for it. Left alone."),
+            _ => t("The TV did not say."),
         }
     }
 
     pub fn power_on_why(&self) -> &'static str {
         if self.power_on == "foreign" {
-            return "Another tool has written the start-up file. Lumen leaves it alone.";
+            return t("Another tool has written the start-up file. Lumen leaves it alone.");
         }
         match self.power_on_support.as_str() {
             "ok" => "",
-            "no-bootd" => "This TV's start-up service does not read a replacement file, so this cannot work here.",
-            "no-table" => "This TV's start-up file has no table of power-on apps, so this cannot work here.",
-            "no-node" => "This TV has no node to write the start-up file safely.",
-            _ => "The TV did not say.",
+            "no-bootd" => t("This TV's start-up service does not read a replacement file, so this cannot work here."),
+            "no-table" => t("This TV's start-up file has no table of power-on apps, so this cannot work here."),
+            "no-node" => t("This TV has no node to write the start-up file safely."),
+            _ => t("The TV did not say."),
         }
     }
 }
@@ -159,7 +160,7 @@ pub struct Input {
 pub fn inputs_from(reply: &Value, has_tuner: bool) -> Vec<Input> {
     let mut devices: Vec<&Value> = reply["devices"].as_array().map_or(Vec::new(), |d| d.iter().collect());
     devices.sort_by_key(|d| d["port"].as_i64().unwrap_or(0));
-    let tuner = has_tuner.then(|| Input { app_id: LIVE_TV.into(), label: "Live TV".into(), icon: "tv.png".into() });
+    let tuner = has_tuner.then(|| Input { app_id: LIVE_TV.into(), label: crate::i18n::t("Live TV").into(), icon: "tv.png".into() });
     tuner
         .into_iter()
         .chain(devices.into_iter().filter_map(|d| {
@@ -300,13 +301,13 @@ pub fn test_immich(shared: &Shared) {
         Err(_) => return,
     };
     let problem = if url.is_empty() {
-        Some("Type the server address first")
+        Some(t("Type the server address first"))
     } else if !root::immich_address_ok(&url) {
-        Some("The address should look like http://192.168.1.10:2283, with no path")
+        Some(t("The address should look like http://192.168.1.10:2283, with no path"))
     } else if key.is_empty() {
-        Some("Type the API key first")
+        Some(t("Type the API key first"))
     } else if !root::immich_key_ok(&key) {
-        Some("That API key has characters an Immich key never has")
+        Some(t("That API key has characters an Immich key never has"))
     } else {
         None
     };
@@ -319,23 +320,23 @@ pub fn test_immich(shared: &Shared) {
     root::immich_request(&url.clone(), &key.clone(), "/api/server/version", move |answered| {
         if answered.is_err() {
             change(&to, |live| live.immich.test = Test::Failed);
-            return crate::toast(format!("No answer from {url}"), true);
+            return crate::toast(crate::i18n::ts("No answer from %s", &url), true);
         }
         root::immich_request(&url.clone(), &key.clone(), "/api/albums", move |text| {
             let Some(albums) = text.ok().and_then(|t| albums_in(&t)) else {
                 change(&to, |live| live.immich.test = Test::Failed);
-                return crate::toast("The server answered, but it refused the API key".into(), true);
+                return crate::toast(t("The server answered, but it refused the API key").into(), true);
             };
             let saved = json!({"url": url, "key": key}).to_string();
             root::write_shared_file("immich.json", &saved, move |written| {
                 if written.is_err() {
                     change(&to, |live| live.immich.test = Test::Failed);
-                    return crate::toast("Couldn't save the Immich settings on the TV".into(), true);
+                    return crate::toast(t("Couldn't save the Immich settings on the TV").into(), true);
                 }
                 change(&to, |live| {
                     live.immich = Immich { ready: true, albums, url, key, test: Test::Idle };
                 });
-                crate::toast("Connected to Immich".into(), false);
+                crate::toast(t("Connected to Immich").into(), false);
             });
         });
     });
@@ -344,7 +345,7 @@ pub fn test_immich(shared: &Shared) {
 pub fn run_job(shared: &Shared, id: &str, app_dir: &str, job: impl FnOnce(Box<dyn FnOnce(Result<String, String>) + Send>)) {
     if let Ok(mut live) = shared.lock() {
         if !live.busy.is_empty() {
-            return crate::toast(STILL_BUSY.into(), false);
+            return crate::toast(t(STILL_BUSY).into(), false);
         }
         live.busy = id.to_string();
     }

@@ -39,6 +39,9 @@ pub fn clock_text(unix_seconds: u64, twenty_four_hour: bool) -> String {
 }
 
 pub fn date_text(at: &Local) -> String {
+    if crate::i18n::french() {
+        return crate::i18n::date_fr(at.weekday, at.day, at.month);
+    }
     format!("{} {} {}", DAYS[at.weekday], MONTHS[at.month], at.day)
 }
 

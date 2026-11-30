@@ -1,0 +1,1 @@
+{"plugs":{"count":4,"on":0},"speaker":{"name":"Living room","state":"paused","volume":24,"title":"Clair de lune","artist":"Debussy"},"air":[{"kind":"temperature","value":"21.48","unit":"°C"},{"kind":"humidity","value":"42.2","unit":"%"},{"kind":"carbon_dioxide","value":"482","unit":"ppm"},{"kind":"pm25","value":"8","unit":"µg/m³"}]}
