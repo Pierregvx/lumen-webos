@@ -95,6 +95,14 @@ server made from the contract's examples, built in from the draft folder; not on
       `nctl.mjs state`, fields `audio` and `pipeline_audio`); the choices hold the next time (and in the web player with Ciné Pierro on);
       Jellyfin's dashboard (or Ciné Pierro) shows the play, its place every 10 s and the stop; Back, Home and the end leave no
       pipeline; a title that cannot play here opens in the web Lumen at the same place; the remote's media keys (scancodes in `keys`).
+- [ ] Lumen Native's player, P3 (2026-11-30, branch `native/player-episodes`, `docs/plans/native-films.md` > P3 done) **(verify)**: on a
+      dev build, `nctl.mjs open <episode id> [fromS]`. Check: the title reads « Série · S1 E3 · Nom »; Down reaches Épisodes and Épisode
+      suivant; Épisodes opens on the season and the episode playing, with stills, « 3. Nom », minutes, Vu / En cours; Up reaches the
+      season pills; OK on a card stops this one (Jellyfin's dashboard shows the stop) and opens that one where it was left; the card
+      « Épisode suivant dans 8 s » at the credits (an episode with an Outro segment) or 15 s before the end, the next episode from its
+      start when it runs out, Retour puts it away and the player closes at the end; after three in a row with no key, « Tu es toujours
+      là ? » and nothing starts by itself; « Passer l'intro » during an Intro segment (Jellyfin 10.10 MediaSegments: `nctl.mjs state`,
+      fields `intro` and `credits`), OK lands at the intro's end. Seen only in host shots against fakes.
 - [ ] Switching between the web Lumen and Lumen Native (2026-11-30, branch `native/scripts-switch`) **(verify)**:
       `sh /var/lib/homehook/home-switch.sh native` then `web` (`docs/home-and-power-on.md`). Tested against fake folders only
       (`tools/tv/switch_test.sh`, `tools/tv/remote_test.py`). Check on the TV: after `native`, Home, Exit and Back open Lumen Native (the

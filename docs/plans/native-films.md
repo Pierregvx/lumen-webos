@@ -266,6 +266,23 @@ Lumen gets `{"play":{id,ticks}}` from where it was. Dev builds: `nctl.mjs open <
 (subtitles on), `player down right ok` (the menu). Not done: HLS (spike f), image subtitles through the server (h), the rating at a
 watched-to-the-end stop (P4, the stop's `true` is only logged), held-key 30 s jumps (SDL gives no repeat flag here).
 
+**P3 done (2026-11-30, branch `native/player-episodes`).** For an episode, the player asks `Sources::about` on its worker once the
+title opens: the series' episodes (`jellyfin::item`, then `jellyfin::episodes`, stills through `jellyfin::picture_url`) and its segments
+(`jellyfin::media_segments`, Jellyfin 10.10's `/MediaSegments/{id}`), read from Jellyfin directly even when the plugin plays it, since
+`lumen-plugin-api` gives neither yet (it would need, on `Play`: `segments` {intro start/end, outro start} and `next` {id, label, still};
+and a `PlaySource::episodes(series_id)` or a `LibrarySource` hook with the "3. Name" label, minutes, watched and progress: server items 4
+and 5). The bar's title becomes « Series · S1 E3 · Name », and two buttons come after Audio: Episodes (a series with more than one) and
+Next episode ›. `episodes.rs`: the list over the picture, season pills and a strip of 400 × 225 still cards (« 3. Name », « 42 min · Vu »,
+« En lecture », a progress line), opened on the episode playing; Left/Right, Up/Down between pills and cards, OK plays (the current one
+stopped and reported first, then `open` as any title, where it was left), Back closes. `next.rs` ports `countdownStart`, `inIntro` and
+`STILL_THERE_AFTER` with their cases: the card shows from the Outro's start (else 15 s before the end), counts down, and the next episode
+opens from its start 8 s after the credits begin (else at the end, or at `Ended`); Back or Cancel puts it away and the player closes at the
+end; after three episodes started by themselves with no key, « Tu es toujours là ? » and nothing starts by itself (keys on the card do not
+count; any other key does). Skip intro shows during the intro (until 2 s before its end) with nothing else open; OK seeks to its end.
+Stills come through a `films::images::Images` of the player's own, let go when it closes. Shots: `host-shot.sh out.png player-episode down
+right right right ok` (the list), `player-intro`, `player-next`, `player-still` (the fake series in `fake.rs`). Not done: a plugin's own
+episode list or segments (needs the fields above), the trickplay tile (P4).
+
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**
   - agent A: spike 0, then P1;
