@@ -1,0 +1,48 @@
+{"shelves": [
+ {"id": "resume", "label": "Resume", "cards": [
+  {"id": "0123456789abcdef0123456789abcdef", "kind": "movie", "title": "Dune : deuxième partie", "year": 2024, "minutes": 166, "genres": ["Science-fiction", "Aventure"],
+   "rating": 8.2, "progress": 0.42, "ticks": 41832000000, "poster": "poster-a.jpg", "backdrop": "backdrop.jpg", "trailer": "Way9Dexny3w",
+   "quality": {"res": "4K", "range": "dv", "audio": "atmos", "vf": true},
+   "scores": [{"label": "IMDb", "value": 8.5, "of": 10}, {"label": "RT", "value": 92, "of": 100}, {"label": "Lb", "value": 4.4, "of": 5}],
+   "overview": "Paul Atréides s'allie à Chani et aux Fremen pour mener la révolte contre ceux qui ont anéanti sa famille. Hanté par de sombres prémonitions, il se trouve confronté au plus grand des dilemmes : choisir entre l'amour de sa vie et le destin de l'univers connu."},
+  {"id": "fedcba9876543210fedcba9876543210", "kind": "episode", "title": "Harbour Lights", "subtitle": "S2 E4 · La passe", "year": 2024, "minutes": 52, "progress": 0.8,
+   "poster": "poster-b.jpg", "backdrop": "backdrop-b.jpg", "logo": "logo-b.png", "genres": ["Drame"],
+   "overview": "Une tempête coupe le port du reste de la côte. Maëlle garde le phare seule et voit passer un bateau qui ne devrait pas être là."},
+  {"id": "00112233445566778899aabbccddeeff", "kind": "movie", "title": "Anatomie d'une chute", "year": 2023, "minutes": 151, "progress": 0.1, "poster": "poster-c.jpg",
+   "genres": ["Drame", "Judiciaire"], "quality": {"res": "1080p", "audio": "5.1", "vf": true},
+   "overview": "Sandra, écrivaine allemande, vit avec son mari et leur fils de onze ans dans un chalet isolé. Un jour, son mari est retrouvé mort au pied de la maison."}
+ ]},
+ {"id": "lib:coming", "label": "Tes séries reviennent", "cards": [
+  {"tmdb": "1399", "kind": "tv", "title": "Le Bureau des légendes", "year": 2015, "poster": "poster-d.jpg", "availability": "available", "mine": 9,
+   "overview": "Le quotidien des agents de la DGSE, entre clandestins sous légende et analystes de la boîte."},
+  {"tmdb": "1400", "kind": "tv", "title": "Severance", "year": 2022, "poster": "poster-e.jpg", "availability": "downloading", "percent": 37, "chips": ["Saison 1", "Saison 2 · 37 %"]},
+  {"tmdb": "1401", "kind": "tv", "title": "Une série pas encore sortie", "year": 2027, "release": "2027-03-01", "availability": "requested"}
+ ]},
+ {"id": "unwatched", "label": "Not watched yet", "cards": [
+  {"id": "11112222333344445555666677778888", "kind": "movie", "title": "Perfect Days", "year": 2023, "minutes": 124, "poster": "poster-g.jpg", "quality": {"res": "4K", "range": "hdr"}},
+  {"id": "21112222333344445555666677778888", "kind": "movie", "title": "Past Lives", "year": 2023, "minutes": 106, "poster": "poster-h.jpg"},
+  {"id": "31112222333344445555666677778888", "kind": "movie", "title": "Le Comte de Monte-Cristo", "year": 2024, "minutes": 178},
+  {"id": "41112222333344445555666677778888", "kind": "movie", "title": "Oppenheimer", "year": 2023, "minutes": 180, "poster": "poster-f.jpg", "quality": {"res": "4K", "range": "dv", "audio": "atmos"}}
+ ]},
+ {"id": "latest", "label": "Recently added", "cards": [
+  {"id": "51112222333344445555666677778888", "kind": "movie", "title": "Amélie", "poster": "poster-d.jpg"},
+  {"id": "61112222333344445555666677778888", "kind": "movie", "title": "Les Trois Mousquetaires : D'Artagnan", "poster": "poster-e.jpg"},
+  {"id": "71112222333344445555666677778888", "kind": "series", "title": "Harbour Lights", "poster": "poster-b.jpg"},
+  {"id": "81112222333344445555666677778888", "kind": "movie", "title": "Dune", "poster": "poster-a.jpg"},
+  {"id": "91112222333344445555666677778888", "kind": "movie", "title": "Oppenheimer", "poster": "poster-f.jpg"},
+  {"id": "a1112222333344445555666677778888", "kind": "movie", "title": "Perfect Days", "poster": "poster-g.jpg"},
+  {"id": "b1112222333344445555666677778888", "kind": "movie", "title": "Past Lives", "poster": "poster-h.jpg"},
+  {"id": "c1112222333344445555666677778888", "kind": "movie", "title": "Anatomie d'une chute", "poster": "poster-c.jpg"},
+  {"id": "d1112222333344445555666677778888", "kind": "movie", "title": "Un titre sans affiche"},
+  {"id": "e1112222333344445555666677778888", "kind": "movie", "title": "Amélie", "poster": "poster-d.jpg"},
+  {"id": "f1112222333344445555666677778888", "kind": "movie", "title": "Dune", "poster": "poster-a.jpg"},
+  {"id": "f2112222333344445555666677778888", "kind": "movie", "title": "Oppenheimer", "poster": "poster-f.jpg"}
+ ]},
+ {"id": "movies", "label": "Films", "cards": [
+  {"id": "f3112222333344445555666677778888", "kind": "movie", "title": "Amélie", "poster": "poster-d.jpg"},
+  {"id": "f4112222333344445555666677778888", "kind": "movie", "title": "Dune", "poster": "poster-a.jpg"}
+ ]},
+ {"id": "series", "label": "Series", "cards": [
+  {"id": "f5112222333344445555666677778888", "kind": "series", "title": "Harbour Lights", "poster": "poster-b.jpg"}
+ ]}
+]}

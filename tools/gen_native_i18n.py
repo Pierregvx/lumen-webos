@@ -19,6 +19,38 @@ OUT = os.path.join(SRC, "i18n.rs")
 
 # The native's own words, in the web Lumen's tone: plain French, "tu" as on the web.
 NATIVE = {
+# Films & series (native-films.md U1, U2), as the web's FR_MORE has them
+"Already rated": "Déjà noté",
+"Available": "Disponible",
+"Couldn't open YouTube": "Impossible d'ouvrir YouTube",
+"Discover": "Découvrir",
+"Downloading": "Téléchargement",
+"Film": "Film",
+"Films": "Films",
+"French audio": "VF",
+"Library": "Bibliothèque",
+"Not watched yet": "Pas encore vus",
+"Nothing found": "Rien trouvé",
+"Out on": "Sortie le",
+"Recently added": "Ajoutés récemment",
+"Series": "Séries",
+"Sign in to Jellyfin in Settings > Films & series": "Connecte-toi à Jellyfin dans Réglages > Films et séries",
+"The plugin did not answer": "Le plugin n'a pas répondu",
+"This title is not in the library": "Ce titre n'est pas dans la bibliothèque",
+"Trailer": "Bande-annonce",
+"ends at": "fin à",
+"Jan": "janv.",
+"Feb": "févr.",
+"Mar": "mars",
+"Apr": "avr.",
+"May": "mai",
+"Jun": "juin",
+"Jul": "juil.",
+"Aug": "août",
+"Sep": "sept.",
+"Oct": "oct.",
+"Nov": "nov.",
+"Dec": "déc.",
 "%s is not built yet": "%s n'est pas encore là",
 "(after a restart)": "(après un redémarrage)",
 "1 min": "1 min",
@@ -349,10 +381,12 @@ CALL = re.compile(r'(?<![A-Za-z0-9_])(?:t|t_as|tn|ts|later)\("((?:[^"\\]|\\.)*)"
 
 def keys_in_source():
     keys = set()
-    for name in sorted(os.listdir(SRC)):
-        if not name.endswith(".rs") or name == "i18n.rs":
+    # the screens' own folders too (films/, player/)
+    paths = sorted(os.path.join(d, n) for d, _, names in os.walk(SRC) for n in names)
+    for path in paths:
+        if not path.endswith(".rs") or path == OUT:
             continue
-        code = open(os.path.join(SRC, name), encoding="utf-8").read().split("#[cfg(test)]")[0]
+        code = open(path, encoding="utf-8").read().split("#[cfg(test)]")[0]
         for m in CALL.finditer(code):
             keys.add(json.loads('"%s"' % m.group(1).replace("\\'", "'")))
     return keys

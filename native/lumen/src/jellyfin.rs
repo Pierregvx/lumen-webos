@@ -328,10 +328,15 @@ pub fn library(cx: &Context) -> Result<LibraryRows> {
     let by_name = |kind: &str| read_items(cx, &j, &format!("/Items?{}", query(&j, &format!("includeItemTypes={kind}&recursive=true&sortBy=SortName&limit=60"))));
     let movies = by_name("Movie")?;
     let series = by_name("Series")?;
-    let unwatched = read_items(cx, &j, &format!("/Items?{}", query(&j, "includeItemTypes=Movie,Series&recursive=true&isPlayed=false&sortBy=DateCreated&sortOrder=Descending&limit=120")))
-        .ok()
-        .map(|list| list.into_iter().filter(|it| !it.played && it.progress.is_none() && it.resume_ticks.is_none()).collect());
+    let unwatched = unwatched(cx).ok();
     Ok(LibraryRows { resume, latest, movies, series, unwatched })
+}
+
+/// « Not watched yet »: films and series never begun, the latest added first (also read when a plugin's library leaves it out).
+pub fn unwatched(cx: &Context) -> Result<Vec<MediaItem>> {
+    let j = signed(cx)?;
+    let list = read_items(cx, &j, &format!("/Items?{}", query(&j, "includeItemTypes=Movie,Series&recursive=true&isPlayed=false&sortBy=DateCreated&sortOrder=Descending&limit=120")))?;
+    Ok(list.into_iter().filter(|it| !it.played && it.progress.is_none() && it.resume_ticks.is_none()).collect())
 }
 
 /// One item (a film, a series or an episode), or none.
