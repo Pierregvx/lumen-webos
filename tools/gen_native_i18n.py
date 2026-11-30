@@ -58,6 +58,15 @@ NATIVE = {
 "The plugin did not answer": "Le plugin n'a pas répondu",
 "This title is not in the library": "Ce titre n'est pas dans la bibliothèque",
 "Trailer": "Bande-annonce",
+# Discover and « Ce soir ? » (U3, U7)
+"Another draw": "Autre tirage",
+"For you": "Pour toi",
+"Intense": "Intense",
+"Light (mood)": "Léger",
+"Platforms": "Plateformes",
+"Short (mood)": "Court",
+"The plugin": "Le plugin",
+"Turn on a catalog plugin in Settings > Plugins": "Active un plugin de catalogue dans Réglages > Plugins",
 # the search (U6)
 "Space": "Espace",
 "Films and series, yours or to request": "Films et séries, à toi ou à demander",
