@@ -4,6 +4,8 @@
 pub mod images;
 pub mod lab;
 pub mod library;
+pub mod pages;
+pub mod panels;
 pub mod poster;
 pub mod rows;
 pub mod screen;

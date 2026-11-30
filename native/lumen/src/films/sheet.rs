@@ -200,6 +200,12 @@ pub enum Button {
     Rate,
     /// a plugin's (its place in the list of title actions)
     Action(usize),
+    /// « + Missing seasons »: a series partly here (pages.rs, panels.rs)
+    More,
+    /// the page's button for this title (« Request the missing ones »), with its words
+    Page(String),
+    /// the title's cast, as a page
+    Cast,
 }
 
 /// What the sheet offers for a card: the first button by what the title is (Play when it is here, Request when nobody asked for it, else
@@ -218,10 +224,18 @@ pub fn buttons(card: &Card, actions: usize) -> Vec<Button> {
             None => Button::Request,
         }
     };
+    let playing = matches!(first, Button::Play { .. });
     let mut list = vec![first];
     let trailer = card.item.as_ref().and_then(|i| i.trailer_youtube_id.clone()).or_else(|| known.and_then(|k| k.trailer_youtube_id.clone()));
     if let Some(id) = trailer {
         list.push(Button::Trailer(id));
+    }
+    if playing && super::panels::missing_seasons(card) {
+        list.push(Button::More);
+    }
+    // Cast sits with the other buttons on every title the catalog knows; a title with no actors says so on press
+    if card.known().is_some_and(|k| !k.tmdb_id.is_empty()) || card.item.as_ref().is_some_and(|i| i.tmdb_id.is_some() && i.kind != ItemKind::Episode) {
+        list.push(Button::Cast);
     }
     list.push(Button::Rate);
     list.extend((0..actions).map(Button::Action));
@@ -241,6 +255,9 @@ pub fn button_text(b: &Button, card: &Card, action: &dyn Fn(usize) -> String) ->
             None => format!("☆ {}", t("Rate")),
         },
         Button::Action(i) => action(*i),
+        Button::More => format!("+ {}", t("Missing seasons")),
+        Button::Page(words) => t(words).to_string(),
+        Button::Cast => t("Cast").to_string(),
     }
 }
 
@@ -505,7 +522,8 @@ mod tests {
         assert_eq!(buttons(&begun, 0)[0], Button::Play { resume: true });
         assert_eq!(button_text(&Button::Play { resume: true }, &begun, &|_| String::new()), "Resume");
         let mut t = Title { tmdb_id: "1".into(), title: "T".into(), ..Title::default() };
-        assert_eq!(buttons(&Card::of_title(&t), 0), [Button::Request, Button::Rate]);
+        // Cast on every title the catalog knows, as on the web
+        assert_eq!(buttons(&Card::of_title(&t), 0), [Button::Request, Button::Cast, Button::Rate]);
         t.availability = Availability::Downloading;
         t.percent = Some(37.4);
         assert_eq!(buttons(&Card::of_title(&t), 0)[0], Button::Status("Downloading · 37\u{a0}%".into()));
@@ -516,6 +534,16 @@ mod tests {
         assert_eq!(button_text(&Button::Rate, &rated, &|_| String::new()), "★ 8/10");
         assert_eq!(mine_line(&rated).unwrap(), "★ Already rated : 8 / 10");
         assert_eq!(button_text(&Button::Action(1), &rated, &|i| format!("a{i}")), "a1");
+        // a series partly here: « + Missing seasons » after its trailer
+        let mut part = Card::of_title(&t);
+        part.record = Some(Title {
+            kind: lumen_plugin_api::Kind::Tv,
+            availability: Availability::Available,
+            seasons: Some(vec![lumen_plugin_api::TitleSeason { number: 2, availability: Availability::None, aired: Some(true), air_date: None }]),
+            ..t.clone()
+        });
+        assert_eq!(buttons(&part, 0), [Button::Play { resume: false }, Button::More, Button::Cast, Button::Rate]);
+        assert_eq!(button_text(&Button::More, &part, &|_| String::new()), "+ Missing seasons");
     }
 
     #[test]
