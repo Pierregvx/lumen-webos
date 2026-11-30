@@ -4,8 +4,8 @@
 // buttons: Play or Resume, Request (or where the request is), Trailer, Rate, and the plugins' own.
 //
 // The lines are made here from the title's fields (`facts`, `quality_line`…), so they can be tested; only « 97 min left · ends at 22 h 00 »
-// needs the clock. Ciné Pierro's ready-made lines (contract revision 22, plan section 2 item 2) have no field in the plugin API yet: when
-// they come, they replace these.
+// needs the clock. A plugin's ready-made lines (plugin API v2: `facts`, `quality_line`, `scores_line`, `awards_line` on its titles and
+// items, Ciné Pierro's contract revision 22) are drawn as they are in place of these; « … left · ends at » is still added to its facts.
 use super::images::{Images, Kind as PictureKind};
 use super::library::Card;
 use crate::draw::{Draw, Style};
@@ -116,6 +116,19 @@ pub fn facts(card: &Card, now: Now, french: bool) -> String {
     if let Some(sub) = it.filter(|i| i.kind == ItemKind::Episode).and_then(|i| i.subtitle.clone()) {
         parts.push(sub);
     }
+    if let Some(given) = card.facts_line() {
+        // the plugin's own line, then what is left on the TV's clock, its scores' line, a release date
+        parts.push(given.to_string());
+        parts.extend(left_line(card, now, french));
+        let scores = card.scores_line().map(str::to_string).unwrap_or_else(|| scores_text(&card.scores, french));
+        if !scores.is_empty() {
+            parts.push(scores);
+        }
+        if let Some(date) = card.release() {
+            parts.push(format!("{} {date}", t("Out on")));
+        }
+        return parts.join(" · ");
+    }
     if let Some(y) = card.year() {
         parts.push(y.to_string());
     }
@@ -127,7 +140,7 @@ pub fn facts(card: &Card, now: Now, french: bool) -> String {
     if let Some(it) = it.filter(|i| !i.genres.is_empty()) {
         parts.push(it.genres.iter().take(2).cloned().collect::<Vec<_>>().join(", "));
     }
-    let scores = scores_text(&card.scores, french);
+    let scores = card.scores_line().map(str::to_string).unwrap_or_else(|| scores_text(&card.scores, french));
     if !scores.is_empty() {
         parts.push(scores);
     } else if let Some(r) = it.and_then(|i| i.rating).or_else(|| card.known().and_then(|k| k.rating)).filter(|r| *r > 0.0) {
@@ -275,6 +288,8 @@ pub fn overview_lines(lettering: bool, chips: bool, mine: bool) -> usize {
 pub struct Lines {
     pub facts: String,
     pub quality: String,
+    /// the plugin's « 3 Oscars · Palme d'or »
+    pub awards: Option<String>,
     pub mine: Option<String>,
     pub reason: Option<String>,
 }
@@ -282,7 +297,8 @@ pub struct Lines {
 pub fn lines(card: &Card, now: Now, french: bool) -> Lines {
     Lines {
         facts: facts(card, now, french),
-        quality: quality_line(card.quality()),
+        quality: card.quality_text().map_or_else(|| quality_line(card.quality()), str::to_string),
+        awards: card.awards_line().map(str::to_string),
         mine: mine_line(card),
         reason: card.known().and_then(|k| k.reason.clone()).filter(|r| !r.is_empty()),
     }
@@ -353,6 +369,10 @@ pub fn draw(d: &mut Draw, layout: &mut Layout, images: &mut Images<Tex>, s: &She
         if let Some(text) = d.text(&q, &TECH) {
             text.draw(d, LEFT, y + 6.0 + 24.0, 1.0);
         }
+        y += 6.0 + 30.0;
+    }
+    if let Some(awards) = &s.lines.awards {
+        draw_marked(d, layout, awards, &MINE, LEFT, y + 6.0 + 24.0, WIDTH, 1.0);
         y += 6.0 + 30.0;
     }
     if let Some(mine) = &s.lines.mine {
@@ -511,6 +531,23 @@ mod tests {
         let partial = MediaQuality { partial: true, ..q.unwrap() };
         assert_eq!(poster_quality(Some(partial)), None);
         assert_eq!(quality_line(None), "");
+    }
+
+    #[test]
+    fn a_plugins_ready_made_lines_are_drawn_as_they_are() {
+        let mut c = film();
+        let it = c.item.as_mut().unwrap();
+        it.facts = Some("2023 · 123 min · Drame".into());
+        it.quality_line = Some("4K · Dolby Vision · Atmos · VF".into());
+        it.progress = Some(0.5);
+        it.minutes = Some(120);
+        c.record = Some(Title { scores_line: Some("IMDb 7,9 · 91\u{a0}%".into()), awards_line: Some("3 Oscars".into()), ..Title::default() });
+        let l = lines(&c, NOW, true);
+        assert_eq!(l.facts, "2023 · 123 min · Drame · 60 min left · ends at 22\u{a0}h\u{a0}17 · IMDb 7,9 · 91\u{a0}%");
+        assert_eq!(l.quality, "4K · Dolby Vision · Atmos · VF");
+        assert_eq!(l.awards.as_deref(), Some("3 Oscars"));
+        // without them, Lumen's own
+        assert_eq!(lines(&film(), NOW, false).awards, None);
     }
 
     #[test]

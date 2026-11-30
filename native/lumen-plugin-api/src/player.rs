@@ -62,19 +62,22 @@ pub trait ChoiceStore: Send + Sync {
     fn flush(&self, cx: &Context);
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum PlayMode {
+    #[default]
     Direct,
     Stream,
     Transcode,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct AudioTrack {
     pub index: u32,
     pub label: String,
     pub lang: String,
     pub is_default: bool,
+    /// (v2) its place among the file's audio tracks, 0 first: a hint for the pipeline's index when the pipeline names no languages
+    pub ordinal: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -99,8 +102,74 @@ pub struct PlayAsk {
     pub max_bitrate: Option<u64>,
 }
 
+/// (v2) The intro and the end credits, in seconds into the file
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Segments {
+    /// (start, end)
+    pub intro: Option<(f64, f64)>,
+    /// where the end credits start (the next-episode card shows from there)
+    pub credits: Option<f64>,
+    pub credits_end: Option<f64>,
+}
+
+/// (v2) The episode that comes next, for the next-episode card
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct NextUp {
+    pub id: String,
+    /// « S2 E5 · Fifth »
+    pub label: String,
+    /// its still, a whole address
+    pub still_url: Option<String>,
+}
+
+/// (v2) The seek bar's pictures: sheets of `cols` × `rows` pictures of `width` × `height`, one every `interval_ms`; picture i is on sheet
+/// i / (cols × rows), at column i % cols and row (i / cols) % rows. Sheet n is at `{sheets}/{n}.jpg`, fetched with `picture_headers`.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Trickplay {
+    pub width: u32,
+    pub height: u32,
+    pub cols: u32,
+    pub rows: u32,
+    pub count: u32,
+    pub interval_ms: u32,
+    /// a whole address, with no trailing slash
+    pub sheets: String,
+}
+
+/// (v2) A series' episodes, for the player's list
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Episodes {
+    /// the episode Play starts (in progress, else the next not watched, else the first)
+    pub next: Option<String>,
+    pub seasons: Vec<EpisodeSeason>,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct EpisodeSeason {
+    pub number: u32,
+    /// « Saison 2 », « Épisodes spéciaux »
+    pub label: String,
+    pub episodes: Vec<EpisodeCard>,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct EpisodeCard {
+    pub id: String,
+    pub season: u32,
+    pub number: Option<u32>,
+    pub name: String,
+    /// « 3. Name »
+    pub label: String,
+    pub minutes: Option<u32>,
+    pub watched: bool,
+    /// 0..1, while in progress
+    pub progress: Option<f32>,
+    /// a whole address
+    pub still_url: Option<String>,
+}
+
 /// A play the source started
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Play {
     pub play_id: String,
     pub mode: PlayMode,
@@ -116,6 +185,16 @@ pub struct Play {
     pub subs: Vec<PlaySubtitle>,
     /// after the last episode here: the one that comes next
     pub coming: Option<Coming>,
+    /// (v2) the film's or the series' name
+    pub title: Option<String>,
+    /// (v2) an episode's series (for `PlaySource::episodes`)
+    pub series_id: Option<String>,
+    /// (v2) none: Lumen asks Jellyfin
+    pub segments: Option<Segments>,
+    /// (v2) the episode after this one
+    pub next: Option<NextUp>,
+    /// (v2) the seek bar's pictures, once made
+    pub trickplay: Option<Trickplay>,
 }
 
 pub trait PlaySource: Send + Sync {
@@ -126,4 +205,8 @@ pub trait PlaySource: Send + Sync {
     fn progress(&self, cx: &Context, play_id: &str, position: f64, paused: bool) -> Result<()>;
     /// the play ends; `Ok(true)`: watched to the end
     fn stop(&self, cx: &Context, play_id: &str, position: f64) -> Result<bool>;
+    /// (v2) a series' episodes for the player's list (`Play::series_id`); `Ok(None)`: not this source's to give (Lumen asks Jellyfin)
+    fn episodes(&self, _cx: &Context, _series_id: &str) -> Result<Option<Episodes>> {
+        Ok(None)
+    }
 }

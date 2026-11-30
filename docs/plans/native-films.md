@@ -268,10 +268,8 @@ watched-to-the-end stop (P4, the stop's `true` is only logged), held-key 30 s ju
 
 **P3 done (2026-11-30, branch `native/player-episodes`).** For an episode, the player asks `Sources::about` on its worker once the
 title opens: the series' episodes (`jellyfin::item`, then `jellyfin::episodes`, stills through `jellyfin::picture_url`) and its segments
-(`jellyfin::media_segments`, Jellyfin 10.10's `/MediaSegments/{id}`), read from Jellyfin directly even when the plugin plays it, since
-`lumen-plugin-api` gives neither yet (it would need, on `Play`: `segments` {intro start/end, outro start} and `next` {id, label, still};
-and a `PlaySource::episodes(series_id)` or a `LibrarySource` hook with the "3. Name" label, minutes, watched and progress: server items 4
-and 5). The bar's title becomes « Series · S1 E3 · Name », and two buttons come after Audio: Episodes (a series with more than one) and
+(`jellyfin::media_segments`, Jellyfin 10.10's `/MediaSegments/{id}`); since plugin API v2 (below) a plugin's play gives them first
+(`Play::segments`, `next`, `series_id` and `PlaySource::episodes`), and Jellyfin is read only for what it leaves out. The bar's title becomes « Series · S1 E3 · Name », and two buttons come after Audio: Episodes (a series with more than one) and
 Next episode ›. `episodes.rs`: the list over the picture, season pills and a strip of 400 × 225 still cards (« 3. Name », « 42 min · Vu »,
 « En lecture », a progress line), opened on the episode playing; Left/Right, Up/Down between pills and cards, OK plays (the current one
 stopped and reported first, then `open` as any title, where it was left), Back closes. `next.rs` ports `countdownStart`, `inIntro` and
@@ -280,8 +278,8 @@ opens from its start 8 s after the credits begin (else at the end, or at `Ended`
 end; after three episodes started by themselves with no key, « Tu es toujours là ? » and nothing starts by itself (keys on the card do not
 count; any other key does). Skip intro shows during the intro (until 2 s before its end) with nothing else open; OK seeks to its end.
 Stills come through a `films::images::Images` of the player's own, let go when it closes. Shots: `host-shot.sh out.png player-episode down
-right right right ok` (the list), `player-intro`, `player-next`, `player-still` (the fake series in `fake.rs`). Not done: a plugin's own
-episode list or segments (needs the fields above), the trickplay tile (P4).
+right right right ok` (the list), `player-intro`, `player-next`, `player-still` (the fake series in `fake.rs`). Not done: the trickplay
+tile (P4; `Play::trickplay` carries the sheets since API v2).
 
 **N1 done (2026-11-30, branch `native/settings-films`).** `src/settings_films.rs`: Settings > Films & series is a page of its own (Group
 `Media`, first under the tabs): Jellyfin address, Quick Connect (code on the row and in a toast, asked every 2 s for 3 minutes, as the
@@ -313,9 +311,9 @@ score given, For you's reason, the chips, the overview wrapped to three lines (t
 runs out above the buttons), then Play or Resume, Request (or the request's state), Trailer (YouTube), Rate and the plugins'
 `title_actions`. The catalog's record (`title`, `chips`, `scores`) is read on the plugin's worker for the title the sheet shows, once per
 title while the screen is open. Left for later lots: Play goes through `screen::open_player`, a stub that launches the web Lumen with
-`{"play":{id,ticks}}` until the native player and I1; Request and Rate, a plugin action's page, form or list, and Cast came with U4 and U5 (below). Not in the plugin API: Ciné Pierro's ready-made lines (`facts`, `qualityLine`,
-`scoresLine`, `awardsLine`, item 2 above) have no field on `Title`, so the TV makes the lines from the fields and there is no awards line;
-adding them is an API change for the next unfreeze. Posters have square corners (the GL picture has no rounding). Host shots:
+`{"play":{id,ticks}}` until the native player and I1; Request and Rate, a plugin action's page, form or list, and Cast came with U4 and U5 (below). A plugin's ready-made lines (`facts`, `quality_line`,
+`scores_line`, `awards_line`, item 2 above) came with plugin API v2 (below): the sheet draws them as they are, and makes its own only when
+they are missing. Posters have square corners (the GL picture has no rounding). Host shots:
 `native/lumen/shots/films.png` (the first title of Resume, its backdrop and lines), `films-series.png` (a plugin row with badges and chips).
 
 **U3 and U7 done (2026-11-30, branch `native/films-discover`).** `src/films/discover.rs` is the Discover tab: opened, it asks the first
@@ -331,8 +329,8 @@ length or what is left and « fin à » on the TV's clock, the moods Court (100 
 (from the genres, English or French), and Autre tirage, which asks the plugin's `tonight` again (it draws afresh; what came before stays in
 the pool, and the titles just shown are avoided when there are others). With no plugin `tonight`, the pool is Jellyfin's « Pas encore
 vus » and Reprendre. OK plays the card through `screen::open_player`, Back closes. It opens from the dev view `{"view":"tonight"}` (two
-lines in `main.rs`); the remote's key is I1's. Not in the plugin API: `tonight` takes no mood, so with a plugin that gives three titles
-a mood filters those three (often to fewer); a mood argument (or a bigger draw) is an API change for the next unfreeze. Host shots:
+lines in `main.rs`); the remote's key is I1's. Since plugin API v2 `tonight` takes the mood: with a plugin's draw, choosing a
+mood asks it again for that mood (its pool starts over); with Jellyfin's pool the mood still filters here. Host shots:
 `films discover`, `films tonight` (`native/lumen/shots/films-discover.png`, `films-tonight.png`, the second in French).
 
 **U6 done (2026-11-30, branch `native/films-search`).** `src/films/search.rs` is the Search tab, as the web's Media.tsx search: the field,
@@ -365,7 +363,7 @@ the title Requested on every row and page and rereads the hero's record. Screen 
 screen.rs. The Form's line of text is typed on U6's keyboard (`crate::keyboard`, its keys and field drawn by `search::draw_keys` and
 `draw_field`) inside the panel: OK on the line opens it, Space, Delete, Clear, Done; Done or Down from its bottom row keeps the text and
 goes to Send, Back leaves the line as it was. Left:
-a person page has no photo or biography line (`Page` has neither: an API change for the next unfreeze); the score given is not kept on
+the score given is not kept on
 the TV itself (the web keeps `lib/ratings.ts`), only through the plugins' `rated` and the next record read. Host shots: `films-page`,
 `films-rate`, `films-seasons`, `films-quality`, `films-form`, `films-form-keyboard`, `films-choice`.
 
@@ -398,6 +396,23 @@ moves to native. Once Open Films & series in = Lumen Native has been seen workin
 (`lumen-play.sh`, private repo) would send `{"play":…}` to `com.samrenfrew.lumen.native` instead of the web id. With either setting left
 on web, those launches still end in the web Lumen (passed on), so the key change is safe on its own. `watch.sh` needs no change (it sends
 neither `films`, `tonight` nor `play`).
+
+**Plugin API v2 (2026-11-30, branch `native/plugin-api-v2`; Ciné Pierro's `tv/lumen-native-c2`).** The freeze of wave 1 was lifted once,
+for what the lots above reported missing; `lumen-plugin-api` is 0.2.0. Additive where it could be (new fields have defaults, so a literal
+needs `..Default::default()`; `Play`, `PlayMode` and `AudioTrack` gained `Default`): `Title` and `MediaItem` carry ready-made `facts` and
+`quality_line`, `Title` also `scores_line` and `awards_line` (the sheet draws them, adds « … left · ends at » to the facts, and makes its own
+lines only without them); `Page` has a person's `photo` and `about` (drawn top left, the photo 64 × 96 and three lines beside it);
+`LibraryRows::rows` gives the Library tab as labelled rows in the plugin's order (`ItemRow`; the ids `resume`, `unwatched`, `latest`,
+`movies`, `series` keep Lumen's words, the plugin's `rows()` still come after Resume, and Jellyfin's « Not watched yet » is then not read);
+`MediaItem::backdrop_url` and `still_url`, and a plugin's whole addresses now win over Jellyfin's pictures in `Card::of_item`; the new hook
+`LumenPlugin::picture_headers(url)` signs the pictures of the plugin's own server (`films/images.rs` fetches with them through
+`plugins::http_call`; no waiting, asked on the pictures' worker); `LibrarySource::tonight(cx, mood)` takes `Mood` (Short, Light, Intense;
+the one signature change); `Play` has `title`, `series_id`, `segments` {intro, credits, credits_end}, `next` {id, label, still_url} and
+`trickplay` {sheet geometry, sheets' address}, `AudioTrack::ordinal` (the player's audio index when the pipeline names no languages), and
+`PlaySource::episodes(series_id)` gives the player's list (seasons, « 3. Name », minutes, watched, progress, still). Ciné Pierro's crate
+uses all of it with contract revision 22 (feature `native`): sized pictures under `/api/tv/v1/img`, the French lines, `/library`'s rows,
+`/episodes/:seriesId`, the play's extras, `/tonight?mood=`, and `/scores`' line read with a title's record. Not yet drawn: the trickplay
+tile (P4) and `ItemRow::wide` (every row is posters).
 
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**

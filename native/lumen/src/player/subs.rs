@@ -283,7 +283,7 @@ mod tests {
     }
 
     fn audio(index: u32, lang: &str) -> Audio {
-        Audio { index, label: String::new(), lang: Some(lang.into()), is_default: false }
+        Audio { index, label: String::new(), lang: Some(lang.into()), is_default: false, ordinal: None }
     }
 
     #[test]

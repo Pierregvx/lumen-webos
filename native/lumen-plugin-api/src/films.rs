@@ -105,7 +105,15 @@ pub struct MediaItem {
     pub logo_url: Option<String>,
     /// a plugin's poster, a whole address, drawn in place of Jellyfin's Primary
     pub poster_url: Option<String>,
+    /// (v2) a plugin's large picture, a whole address, drawn in place of Jellyfin's Backdrop
+    pub backdrop_url: Option<String>,
+    /// (v2) a plugin's still of an episode, a whole address, drawn in place of Jellyfin's
+    pub still_url: Option<String>,
     pub quality: Option<MediaQuality>,
+    /// (v2) the plugin's own facts' line (« 2023 · 123 min · Drame »), drawn as it is in place of the one Lumen makes
+    pub facts: Option<String>,
+    /// (v2) the plugin's own line for `quality` (« 4K · Dolby Vision · Atmos · VF »)
+    pub quality_line: Option<String>,
 }
 
 /// The library's rows as Lumen's own Jellyfin items.
@@ -117,12 +125,46 @@ pub struct LibraryRows {
     pub series: Vec<MediaItem>,
     /// « Not watched yet », the latest added first; none: Lumen works it out from Jellyfin
     pub unwatched: Option<Vec<MediaItem>>,
+    /// (v2) the Library tab's rows in the plugin's order, drawn in place of Lumen's own order (`LibrarySource::rows` still come after the
+    /// first). The ids `resume`, `unwatched`, `latest`, `movies` and `series` are Lumen's rows (drawn with Lumen's words); any other is
+    /// the plugin's (a genre), drawn with its label. None: Lumen's order of the fields above.
+    pub rows: Option<Vec<ItemRow>>,
+}
+
+/// (v2) A labelled row of library items
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct ItemRow {
+    pub id: String,
+    pub label: String,
+    pub items: Vec<MediaItem>,
+    /// landscape cards where the screen can (Resume)
+    pub wide: bool,
+}
+
+/// (v2) « Ce soir ? »'s moods: short (100 min or less, what is left of a title begun), light, intense (by the genres)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mood {
+    Short,
+    Light,
+    Intense,
+}
+
+impl Mood {
+    /// the word Ciné Pierro's contract uses
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mood::Short => "short",
+            Mood::Light => "light",
+            Mood::Intense => "intense",
+        }
+    }
 }
 
 pub trait LibrarySource: Send + Sync {
     fn read(&self, cx: &Context) -> Result<LibraryRows>;
-    /// « Ce soir ? » (the remote's Disney+ button): a few titles to watch now, drawn afresh at each call. `None`: not offered.
-    fn tonight(&self, _cx: &Context) -> Option<Result<Vec<MediaItem>>> {
+    /// « Ce soir ? » (the remote's Disney+ button): a few titles to watch now, drawn afresh at each call, that fit `mood` when one is
+    /// chosen (v2). `None`: not offered.
+    fn tonight(&self, _cx: &Context, _mood: Option<Mood>) -> Option<Result<Vec<MediaItem>>> {
         None
     }
     /// rows of titles under Resume in the Library tab (« Your series coming back »); a failure leaves them out
@@ -270,6 +312,15 @@ pub struct Title {
     pub quality: Option<MediaQuality>,
     /// a continuing library series' next episode
     pub coming: Option<Coming>,
+    // ----- (v2) ready-made lines, drawn as they are in place of the ones Lumen makes from the fields -----
+    /// « 2023 · 123 min · Drame »
+    pub facts: Option<String>,
+    /// « 4K · Dolby Vision · Atmos · VF »
+    pub quality_line: Option<String>,
+    /// « IMDb 7,9 · 91 % · Letterboxd 4,1/5 », in place of `CatalogSource::scores`' marks
+    pub scores_line: Option<String>,
+    /// « 3 Oscars · Palme d'or »
+    pub awards_line: Option<String>,
 }
 
 /// A title as a plugin sees it: what Lumen knows of the focused title.
@@ -331,6 +382,10 @@ pub enum PageRef {
 pub struct Page {
     pub name: String,
     pub logo: Option<String>,
+    /// (v2) a person's photo (2:3), a whole address
+    pub photo: Option<String>,
+    /// (v2) a few lines on a person (or on what the page is)
+    pub about: Option<String>,
     pub rows: Vec<Row>,
     pub action: Option<PageAction>,
 }

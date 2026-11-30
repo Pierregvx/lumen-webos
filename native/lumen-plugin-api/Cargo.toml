@@ -1,6 +1,6 @@
 [package]
 name = "lumen-plugin-api"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
 description = "What a Lumen Native plugin is, and what it may use: the Rust side of app/src/plugins/api.ts (docs/plans/native-films.md section 2)"

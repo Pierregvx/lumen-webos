@@ -175,7 +175,7 @@ mod tests {
             title_id: "s".into(),
             start_ms: 0,
             runtime_ms: None,
-            audio: vec![Audio { index: 1, label: "Français".into(), lang: Some("fre".into()), is_default: true }, Audio { index: 2, label: "English".into(), lang: Some("eng".into()), is_default: false }],
+            audio: vec![Audio { index: 1, label: "Français".into(), lang: Some("fre".into()), is_default: true, ordinal: None }, Audio { index: 2, label: "English".into(), lang: Some("eng".into()), is_default: false, ordinal: None }],
             audio_index: None,
             subs: vec![sub(3, "eng", false), sub(4, "fre", true)],
             by: By::Core(Box::new(super::super::source::tests::play("jf"))),

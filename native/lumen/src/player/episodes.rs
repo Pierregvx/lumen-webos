@@ -35,6 +35,8 @@ pub struct About {
     pub series: String,
     pub episodes: Vec<Episode>,
     pub segments: Segments,
+    /// the episode after this one when the list does not say (a plugin's `Play::next`, plugin API v2)
+    pub next_up: Option<Episode>,
 }
 
 impl About {
@@ -55,8 +57,10 @@ impl About {
 
     /// the episode after this one in the list (into the next season), none after the last (lib/player.ts episodeAfter)
     pub fn after(&self, id: &str) -> Option<&Episode> {
-        let at = self.episodes.iter().position(|e| e.id == id)?;
-        self.episodes.get(at + 1)
+        match self.episodes.iter().position(|e| e.id == id) {
+            Some(at) => self.episodes.get(at + 1),
+            None => self.next_up.as_ref().filter(|e| e.id != id),
+        }
     }
 
     pub fn find(&self, id: &str) -> Option<&Episode> {
@@ -280,7 +284,7 @@ pub mod tests {
         };
         let mut episodes: Vec<Episode> = (1..=8).map(|n| ep(1, n)).collect();
         episodes.extend((1..=3).map(|n| ep(2, n)));
-        About { series: "Severance".into(), episodes, segments: Segments::default() }
+        About { series: "Severance".into(), episodes, segments: Segments::default(), next_up: None }
     }
 
     #[test]
@@ -290,6 +294,11 @@ pub mod tests {
         assert_eq!(a.after("s1e8").map(|e| e.id.as_str()), Some("s2e1"));
         assert_eq!(a.after("s2e3"), None);
         assert_eq!(a.after("nope"), None);
+        // with no list, the plugin's next one
+        let next = Episode { id: "n".into(), ..Episode::default() };
+        let alone = About { next_up: Some(next.clone()), ..About::default() };
+        assert_eq!(alone.after("x"), Some(&next));
+        assert_eq!(alone.after("n"), None);
         assert_eq!(a.title_of(&a.episodes[0]), "Severance · S1 E1 · Episode 1");
     }
 

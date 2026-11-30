@@ -407,6 +407,7 @@ pub fn item_of(r: &Value) -> MediaItem {
         quality: None,
         id,
         kind,
+        ..MediaItem::default()
     }
 }
 
@@ -488,7 +489,7 @@ pub fn library(cx: &Context) -> Result<LibraryRows> {
     let movies = by_name("Movie")?;
     let series = by_name("Series")?;
     let unwatched = unwatched(cx).ok();
-    Ok(LibraryRows { resume, latest, movies, series, unwatched })
+    Ok(LibraryRows { resume, latest, movies, series, unwatched, rows: None })
 }
 
 /// « Not watched yet »: films and series never begun, the latest added first (also read when a plugin's library leaves it out).
@@ -626,7 +627,7 @@ fn play_of(j: &Jellyfin, item_id: &str, info: &Value, start: f64) -> Result<(Pla
     let audio: Vec<AudioTrack> = streams
         .iter()
         .filter(|s| s["Type"] == "Audio")
-        .filter_map(|s| Some(AudioTrack { index: number(s, "Index")? as u32, label: label(s, "Audio"), lang: text(s, "Language").unwrap_or_default(), is_default: s["IsDefault"].as_bool().unwrap_or(false) }))
+        .filter_map(|s| Some(AudioTrack { index: number(s, "Index")? as u32, label: label(s, "Audio"), lang: text(s, "Language").unwrap_or_default(), is_default: s["IsDefault"].as_bool().unwrap_or(false), ordinal: None }))
         .collect();
     let subs: Vec<PlaySubtitle> = streams
         .iter()
@@ -658,7 +659,7 @@ fn play_of(j: &Jellyfin, item_id: &str, info: &Value, start: f64) -> Result<(Pla
         audio_index,
         audio,
         subs,
-        coming: None,
+        ..Play::default()
     };
     Ok((play, Playing { item_id: item_id.to_string(), media_source_id: source_id, play_session_id: session, runtime }))
 }

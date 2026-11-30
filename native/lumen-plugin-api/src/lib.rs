@@ -13,7 +13,14 @@
 //! not counted, as a rejected promise on the web.
 //!
 //! Three hooks are called on the draw thread and must not wait on anything: `default_on`, `settings` and `title_actions`. They read what
-//! the plugin already holds.
+//! the plugin already holds. `picture_headers` is called on the pictures' worker and must not wait either.
+//!
+//! **Version 2** (0.2.0, docs/plans/native-films.md > Plugin API v2) lifted the first freeze, additively where it could: ready-made lines
+//! on `Title` (`facts`, `quality_line`, `scores_line`, `awards_line`), a person's `photo` and `about` on `Page`, labelled rows on
+//! `LibraryRows::rows`, whole picture addresses on `MediaItem` (`backdrop_url`, `still_url`) with `picture_headers` to sign them, a mood
+//! for `LibrarySource::tonight` (its one signature change), and on the player `Play`'s `segments`, `next`, `trickplay`, `title` and
+//! `series_id`, `AudioTrack::ordinal`, and `PlaySource::episodes`. Struct literals written for 0.1 need `..Default::default()` where a
+//! type gained fields.
 
 use std::fmt;
 use std::sync::Arc;
@@ -89,6 +96,12 @@ pub trait LumenPlugin: Send + Sync + 'static {
     }
     /// a score was given to a title (Films & series' Rate); `None` is a skip
     fn rated(&self, _cx: &Context, _t: &RatedTitle, _score: Option<u8>) {}
+    /// The headers Lumen sends when it fetches a picture whose address this plugin gave (its server's sign-in), or none: the picture is
+    /// fetched as it is. Asked for every picture, on the pictures' worker: no waiting. A plugin answers only for its own server's
+    /// addresses, so its sign-in never goes elsewhere.
+    fn picture_headers(&self, _cx: &Context, _url: &str) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 /// An id Lumen accepts: lower case, digits and dashes, 1 to 40 of them (as `registry.ts`).

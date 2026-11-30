@@ -6,8 +6,9 @@
 // mood drops it); Down comes back to the cards; Back closes the view.
 //
 // Where the titles come from: the first plugin's `LibrarySource::tonight` (drawn afresh at each call, so Another draw asks it again and
-// what it gave before stays in the pool), else Jellyfin's « Not watched yet » and Resume. The plugin API has no mood: the mood is chosen
-// here, from the titles' genres and lengths, among what the pool holds.
+// what it gave before stays in the pool), else Jellyfin's « Not watched yet » and Resume. A chosen mood is the plugin's to fit (plugin API
+// v2: `tonight` takes it, and the pool starts again with its draw); with titles from Jellyfin it is chosen here, from the titles' genres
+// and lengths, among what the pool holds.
 //
 // Until lot I1 wires the remote's key, the view opens only from the dev view {"view":"tonight"} and the host shot `films tonight`.
 use super::images::{Images, Kind as PictureKind};
@@ -58,6 +59,15 @@ pub enum Mood {
 pub const MOODS: [Mood; 3] = [Mood::Short, Mood::Light, Mood::Intense];
 
 impl Mood {
+    /// the plugin API's word for it
+    pub fn api(self) -> lumen_plugin_api::Mood {
+        match self {
+            Mood::Short => lumen_plugin_api::Mood::Short,
+            Mood::Light => lumen_plugin_api::Mood::Light,
+            Mood::Intense => lumen_plugin_api::Mood::Intense,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Mood::Short => t_as("Short (mood)", "Short"),
@@ -211,16 +221,22 @@ impl Tonight {
         }
     }
 
+    /// the plugin draws for the mood itself (its pool is only what fits)
+    fn mood_by_plugin(&self) -> bool {
+        self.live && self.from_plugin
+    }
+
     fn draw_again(&mut self) {
         let shown: Vec<String> = self.picks.iter().map(|c| c.key.clone()).collect();
-        self.picks = pick(&self.pool, self.mood, &shown, &mut self.dice);
+        let mood = if self.mood_by_plugin() { None } else { self.mood };
+        self.picks = pick(&self.pool, mood, &shown, &mut self.dice);
         self.card = self.card.min(self.picks.len().saturating_sub(1));
     }
 
     fn reroll(&mut self) {
-        if self.live && self.from_plugin {
+        if self.mood_by_plugin() {
             self.asked = self.asked.wrapping_add(1);
-            load(self.asked);
+            load(self.asked, self.mood);
         } else {
             self.draw_again();
         }
@@ -239,7 +255,7 @@ impl Tonight {
                 if self.state == State::Failed && self.live {
                     self.state = State::Loading;
                     self.asked = self.asked.wrapping_add(1);
-                    load(self.asked);
+                    load(self.asked, self.mood);
                 }
             }
             (Zone::Moods, Key::Left) => self.pill = self.pill.saturating_sub(1),
@@ -250,7 +266,15 @@ impl Tonight {
                     self.mood = if self.mood == Some(*m) { None } else { Some(*m) };
                     self.picks.clear();
                     self.card = 0;
-                    self.draw_again();
+                    if self.mood_by_plugin() {
+                        // the plugin draws for the mood: its earlier titles may not fit it
+                        self.pool.clear();
+                        self.state = State::Loading;
+                        self.asked = self.asked.wrapping_add(1);
+                        load(self.asked, self.mood);
+                    } else {
+                        self.draw_again();
+                    }
                 }
                 None => self.reroll(),
             },
@@ -381,7 +405,7 @@ fn draw_card(d: &mut Draw, layout: &mut Layout, images: &mut Images<Tex>, card: 
 
 /// Asks the first library plugin for tonight's titles; when it offers none (or fails, or there is no plugin), Jellyfin's « Not watched
 /// yet » and Resume. The cards are made on the worker and posted to the open view.
-fn load(asked: u32) {
+fn load(asked: u32, mood: Option<Mood>) {
     fn send(asked: u32, read: Result<(Vec<Card>, bool), ()>) {
         post(move |app| {
             if let Some(n) = app.films.as_mut().and_then(|f| f.tonight.as_mut()) {
@@ -405,7 +429,7 @@ fn load(asked: u32) {
     let Some(reg) = reg else { return from_jellyfin(asked) };
     reg.library(
         "tonight",
-        |src, cx| src.tonight(cx).unwrap_or_else(|| Err(PluginError::with_code("off", "no tonight"))),
+        move |src, cx| src.tonight(cx, mood.map(Mood::api)).unwrap_or_else(|| Err(PluginError::with_code("off", "no tonight"))),
         move |outcome| match outcome {
             crate::plugins::Outcome::Done(items) if !items.is_empty() => {
                 let j = crate::jellyfin::sign_in();
@@ -434,7 +458,7 @@ impl FilmsScreen {
         let mut n = Tonight::new(live, crate::clock::unix_now() as u64 ^ crate::ticks() as u64);
         if live {
             n.asked = 1;
-            load(1);
+            load(1, None);
         }
         f.tonight = Some(n);
         f
@@ -494,7 +518,7 @@ mod tests {
         fn read(&self, _: &Context) -> Result<LibraryRows> {
             Ok(LibraryRows::default())
         }
-        fn tonight(&self, _: &Context) -> Option<Result<Vec<MediaItem>>> {
+        fn tonight(&self, _: &Context, _: Option<lumen_plugin_api::Mood>) -> Option<Result<Vec<MediaItem>>> {
             let n = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Some(Ok((0..3).map(|k| item(&format!("d{n}{k}"), 100, &["Drame"])).collect()))
         }
@@ -590,7 +614,7 @@ mod tests {
         let src = Drawing(Default::default());
         let mut n = Tonight::new(false, 9);
         for _ in 0..2 {
-            let items = src.tonight(&cx).unwrap().unwrap();
+            let items = src.tonight(&cx, None).unwrap().unwrap();
             n.came(0, Ok((cards(&items), true)));
         }
         assert_eq!(n.pool.len(), 6);
