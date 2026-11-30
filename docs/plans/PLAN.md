@@ -94,7 +94,7 @@ server made from the contract's examples, built in from the draft folder; not on
       behind the dev views `{"view":"films-native"}` (tab Découvrir) and `{"view":"tonight"}` (the Disney+ key still opens the web
       Lumen until lot I1). Check on the TV: with Ciné Pierro on, Découvrir shows its rows as they come, in the order Pour toi (each
       title's reason line under its facts), À voir plus tard, the first row, Plateformes, the other rows; For you arriving keeps the
-      focus on its row; OK on a platform or collection tile says it is not built yet (lot U4); without the plugin the tab says to turn
+      focus on its row; OK on a platform or collection tile opens its page (Loading…, then its rows; Back returns to the tile); without the plugin the tab says to turn
       one on. « Ce soir ? » draws three titles from the plugin's `tonight` (else Jellyfin's Pas encore vus and Reprendre), each with
       « fin à » on the TV's clock; Court, Léger, Intense keep the titles that fit; Autre tirage asks the plugin again; OK plays the
       card (the web Lumen until the native player); Back closes. Host shots: `host-shot.sh out.png films discover [keys…]`,

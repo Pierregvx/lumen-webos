@@ -401,12 +401,6 @@ impl FilmsScreen {
                     self.discover.retry(self.live);
                 }
             }
-            (Zone::Rows, Key::Ok) if self.tab == Tab::Discover && self.pages.is_empty() && self.focused().is_some_and(|c| c.tile.is_some()) => {
-                // a Discover tile: still the stub
-                if let Some(tile) = self.focused().and_then(|c| c.tile.clone()) {
-                    discover::open_tile(&tile);
-                }
-            }
             (Zone::Rows, Key::Ok) => {
                 // OK on a tile: its page; on a poster: its buttons, Play first (OK twice plays)
                 let item = self.focused().cloned();
@@ -1250,6 +1244,21 @@ mod tests {
         f.page_came("pp:1", Err("down".into()));
         assert!(f.pages().is_empty());
         assert_eq!(f.focused().unwrap().key, "jf:a0");
+    }
+
+    #[test]
+    fn ok_on_a_discover_tile_opens_its_page() {
+        let mut f = screen();
+        f.discover = discover::fixture(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/films"));
+        f.tab = Tab::Discover;
+        f.grid.settle(f.discover.shelves());
+        f.zone = Zone::Rows;
+        let row = f.shelves().iter().position(|sh| sh.cards.iter().any(|c| c.tile.is_some())).expect("a row of tiles");
+        for _ in 0..row {
+            f.key(Key::Down, 10);
+        }
+        let tile = f.focused().and_then(|c| c.tile.clone()).expect("a tile focused");
+        assert!(matches!(f.key(Key::Ok, 20), Outcome::Press(Press::Open(t)) if t.key == tile.key));
     }
 
     #[test]

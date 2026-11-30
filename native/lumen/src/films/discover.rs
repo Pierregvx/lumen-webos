@@ -7,14 +7,14 @@
 // each part is posted to the draw thread on its own. A row coming again with an id already shown replaces it in place (a plugin may send
 // every row each time, as the web's onRows does, or only the new ones). The platforms are a second call (`platforms`).
 //
-// A tile (a platform, a collection, a genre) opens its page: that is lot U4 (`open_tile` is its hook). Without a catalog plugin, the tab
-// says so: Seerr is not ported (plan, Jellyfin and Seerr).
+// A tile (a platform, a collection, a genre) opens its page over the tabs, as any row's tile (screen.rs: `Press::Open`, then
+// `FilmsScreen::open_page`, pages.rs). Without a catalog plugin, the tab says so: Seerr is not ported (plan, Jellyfin and Seerr).
 use super::images::{Images, Kind as PictureKind};
 use super::library::{shelves_of_rows, Card, Shelf};
 use super::rows::{Grid, FOCUS_SCALE, POSTER_H, POSTER_W};
 use crate::draw::{Draw, Style};
 use crate::gfx::Tex;
-use crate::i18n::{later, t, ts};
+use crate::i18n::{later, t};
 use crate::layout::Layout;
 use lumen_plugin_api::{Discovered, Row, Tile};
 
@@ -198,12 +198,6 @@ fn load(asked: u32) -> bool {
         reg.catalog("platforms", |cat, cx| cat.platforms(cx), move |outcome| send(asked, Part::platforms(&outcome.ok().unwrap_or_default())));
     }
     started
-}
-
-/// TODO(U4): a tile's page (a platform's, a collection's, a genre's) opens over the tabs with lot U4's pages.rs; until then it says so.
-pub fn open_tile(tile: &Tile) {
-    crate::note!("films: tile {} asks for its page (U4)", tile.key);
-    crate::toast(ts("%s is not built yet", &tile.name), false);
 }
 
 /// Draws a tile where a poster goes: a logo whole on a card (a platform), else its picture filling the card with the name along its foot,

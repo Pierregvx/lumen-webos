@@ -323,8 +323,8 @@ catalog's `discover` and `platforms` on the plugin's worker, and each part is po
 one; a row sent again with the same id replaces itself in place (a plugin may send every row each time, as the web's onRows does, or only
 the new ones). The order is the web's: For you (its titles carry `reason`, which the sheet already draws), the person's list (row id
 `later`), the catalog's first row, Platforms, the other rows; the focus stays on its row when For you arrives above it. Tiles (platforms,
-collections, genres) are drawn as cards (a logo whole, or a picture with the name along its foot); OK on one calls `discover::open_tile`,
-a stub that says it is not built yet (U4 opens the page there). With no catalog plugin the tab says to turn one on; a catalog that fails
+collections, genres) are drawn as cards (a logo whole, or a picture with the name along its foot); OK on one opens its page over the tabs, as
+any row's tile (`Press::Open`, `FilmsScreen::open_page`, U4). With no catalog plugin the tab says to turn one on; a catalog that fails
 before any row says « … ne répond pas », OK asks again. Not done: Settings > For you on/off (N1), so For you always shows.
 `src/films/tonight.rs` is « Ce soir ? », a view over the Films screen (`FilmsScreen::tonight_view`): three landscape cards, each with its
 length or what is left and « fin à » on the TV's clock, the moods Court (100 min or less, what is left of a title begun), Léger and Intense
@@ -353,7 +353,7 @@ remote's mic) is not done, since LG's voice service needs a TV to find; the web 
 rows' focus under it (`Pages::push`/`pop` swap the `Grid`), so Back closes the top page and the focus is where it was. A page opens from a
 tile on a row (genre, platform, person: `PageRef` through the first catalog's `page`), the sheet's Cast (the record's `cast` as person
 tiles, no load), a plugin action's `ActionResult.page` (its `LoadPage` on that plugin's worker), or `FilmsScreen::open_page(PageRef, name)`,
-the hook for Discover's tiles (U3). Loading… until the rows come; a failure closes the page with its message. A page with films and series
+which Discover's tiles (U3) reach the same way. Loading… until the rows come; a failure closes the page with its message. A page with films and series
 both shows its name and All, Films and Series in place of the tabs (Left/Right switch, as the web keeps only the catalog titles of that
 kind); a platform's logo is drawn top left. Its `PageAction` (« Request the missing ones ») is a sheet button on the titles it `applies` to
 (a panic in `applies` says no), before Cast; « + Missing seasons » shows on a series partly here. `src/films/panels.rs`: Rate (1–10 from the
