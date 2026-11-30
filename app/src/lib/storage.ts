@@ -39,6 +39,8 @@ export interface UserConfig {
 	videoPlaces: string[];
 	/** when the dock slides away: off | down | idle | both */
 	dockHide: string;
+	/** the Resume row's picture over the wallpaper, after the focus rests: off | quick (0.3 s) | normal (0.7 s) */
+	resumePicture: string;
 	/** dark glass and a dimmer wallpaper */
 	darkMode: string;
 	/** the last apps opened, newest first */
@@ -128,6 +130,14 @@ export interface UserConfig {
 	builtinTiles: boolean;
 	/** a row of aerial channels under the apps, with what is on now (needs the Homebrew Channel) */
 	liveTvRow: boolean;
+	/** a tile on the home screen for each input with something plugged in (Films & séries, docs/plans/films-series.md) */
+	homeInputs: boolean;
+	/** Discover's For you row (Claude's picks); off hides it and asks Claude nothing */
+	aiRow: boolean;
+	/** a new season of a followed series is requested in Seerr by itself (off: only shown on the Resume row) */
+	autoSeasons: boolean;
+	/** where a title plays: Lumen's own player, or the Jellyfin app (docs/plans/player.md) */
+	playIn: string;
 	/** the Live TV row's channels (channel ids), in order, picked in Settings > Channels; null = the first five by number */
 	liveChannels: string[] | null;
 	/** the Guide opens on the Full guide (the time grid) rather than Now and Next; the switcher at its top right sets it */
@@ -147,7 +157,8 @@ export const DEFAULT_CONFIG: UserConfig = {
 	showAmPm: true,
 	language: 'auto',
 	darkMode: 'on',
-	dockHide: 'down',
+	dockHide: 'off',
+	resumePicture: 'normal',
 	videoClip: '',
 	videoPlaces: [],
 	clockFormat: 'auto',
@@ -197,6 +208,10 @@ export const DEFAULT_CONFIG: UserConfig = {
 	seeded: false,
 	builtinTiles: false,
 	liveTvRow: true,
+	homeInputs: true,
+	aiRow: true,
+	autoSeasons: false,
+	playIn: 'lumen',
 	liveChannels: null,
 	guideFull: false
 };
@@ -229,7 +244,9 @@ export function parseConfig (raw: string): UserConfig {
 		wallpaper: typeof parsed.wallpaper === 'string' ? parsed.wallpaper : DEFAULT_CONFIG.wallpaper,
 		...wallpaperFields(parsed),
 		showAmPm: parsed.showAmPm !== false,
-		dockHide: parsed.dockHide === 'off' || parsed.dockHide === 'idle' || parsed.dockHide === 'both' ? parsed.dockHide : 'down',
+		// Down on the last row no longer hides the dock (a Down too many left an empty screen and a lost key): a saved 'both' keeps the idle part
+		dockHide: parsed.dockHide === 'idle' || parsed.dockHide === 'both' ? 'idle' : 'off',
+		resumePicture: parsed.resumePicture === 'off' || parsed.resumePicture === 'quick' ? parsed.resumePicture : 'normal',
 		darkMode: parsed.darkMode === 'auto' ? 'auto' : parsed.darkMode === 'off' ? 'off' : 'on',
 		videoClip: typeof parsed.videoClip === 'string' ? parsed.videoClip : '',
 		videoPlaces: Array.isArray(parsed.videoPlaces) ? parsed.videoPlaces : typeof parsed.videoClip === 'string' && parsed.videoClip ? [parsed.videoClip] : [],
@@ -283,6 +300,10 @@ export function parseConfig (raw: string): UserConfig {
 		seeded: parsed.seeded !== false,
 		builtinTiles: parsed.builtinTiles === true,
 		liveTvRow: parsed.liveTvRow !== false,
+		homeInputs: parsed.homeInputs !== false,
+		aiRow: parsed.aiRow !== false,
+		autoSeasons: parsed.autoSeasons === true,
+		playIn: parsed.playIn === 'jellyfin' ? 'jellyfin' : 'lumen',
 		liveChannels: Array.isArray(parsed.liveChannels) ? parsed.liveChannels.filter((x) => typeof x === 'string') : null,
 		guideFull: parsed.guideFull === true
 	});

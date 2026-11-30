@@ -2,8 +2,11 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'preact/hooks';
 import {Home, type HomeRow} from './screens/Home';
 import {Settings, type SettingsTab, type WallpaperTab} from './screens/Settings';
 import {Guide} from './screens/Guide';
+import {Media} from './screens/Media';
+import {Player} from './screens/Player';
+import {LivePlayer} from './screens/LivePlayer';
 import type {WallpaperEntry} from './components/WallpaperPicker';
-import type {OptionItem} from './components/SettingsList';
+import type {OptionGroup, OptionItem} from './components/SettingsList';
 import {Toast, type ToastMessage} from './components/Toast';
 import type {TileModel} from './components/Tile';
 import {BUILTIN, BUILTIN_APPS, withBuiltins} from './config/builtinApps';
@@ -12,9 +15,9 @@ import {afterFirstFrame, readCache, writeCache} from './lib/boot';
 import {listInputs, MOCK_INPUTS, type InputSource} from './lib/inputs';
 import {appExists, launchApp, launchLgHome} from './lib/launch';
 import {isWebOS} from './lib/luna';
-import {hidePointerOnForeground} from './lib/pointer';
+import {hidePointer} from './lib/pointer';
 import {DEFAULT_CONFIG, IDLE_SECONDS, hasSavedConfig, loadConfig, saveConfig, toggleId, withWallpaper, type UserConfig} from './lib/storage';
-import {readBackup, scheduleBackup} from './lib/backup';
+import {readBackup, refreshFromBackup, scheduleBackup, setBackupHooks} from './lib/backup';
 import {onRelaunch, startParams, type LaunchParams} from './lib/launchParams';
 import {appTile, inputTile, pickInOrder} from './lib/tiles';
 import {TIMING} from './config/constants';
@@ -26,7 +29,7 @@ import {scheduledBacklight, writeBrightnessSchedule} from './lib/brightness';
 import {albums as immichAlbums, cachedServer, IMMICH_SOURCES, loadServer, saveServer, testServer, type ImmichServer} from './lib/immich';
 import {Ambient, prepareAmbient} from './components/Ambient';
 import {setVideoChoice, setVideoPaused, setVideoWallpaper, VIDEO_PLACES} from './lib/wallpaperVideo';
-import {clearSaverOffFlag, setAmbientFlag, setSaverMount, setVideoFlag, startScreensaver} from './lib/system';
+import {clearSaverOffFlag, setAmbientFlag, setVideoFlag, startScreensaver} from './lib/system';
 import {setFpsCounter} from './lib/fps';
 import {setWhere} from './lib/where';
 import {onMinute} from './lib/minute';
@@ -35,22 +38,52 @@ import {ControlCenter, prefetchControls, type CenterAction} from './components/C
 import {CITIES, COUNTRIES} from './config/cities';
 import {AUTO_PLACE, peekWeather, readWeather, type Weather} from './lib/weather';
 import {useLiveTv} from './hooks/useLiveTv';
-import {channelColor, nowNextAt, rowChannels, type Channel} from './lib/livetv';
+import {prepLabel, prepOf, usePrepared} from './lib/prepared';
+
+/** a Resume tile's banner: its film or episode on the NAS's fast disk, ready or on its way */
+function quietTile (it: {path?: string}): {quiet?: string; quietBusy?: boolean} {
+	const p = prepOf(it.path);
+	const quiet = prepLabel(p, tr);
+	return quiet ? {quiet, quietBusy: !!p && p.state !== 'ready'} : {};
+}
+import {channelColor, channelLogo, nowNextAt, rowChannels, type Channel} from './lib/livetv';
 import {homeSetup, installTvScripts, openChannel, privacy, reboot, runningApps, uninstallApp, type HomeAction, type PrivacyAction} from './lib/root';
 import {behind, installSide, readSideApps, removeSide, updateSides, SIDE_APP_TITLE, type SideAppId, type SideApps} from './lib/sideapps';
 import {appDir, nativeWhy, powerOnPending, powerOnWhy, readTvState, scriptsReady, type TvState} from './lib/tvsetup';
 import {APP_ID} from './config/constants';
 import {bootMark, navMark} from './lib/log';
-import {LANGS, setClockMode, setLang} from './lib/i18n';
+import {LANGS, setClockMode, setLang, t as tr} from './lib/i18n';
+import {seasonSource, useMedia} from './hooks/useMedia';
+import {cleanUrl, droppedByServer, imageUrl, item, quickConnectCheck, quickConnectStart, saveServer as saveJellyfin, signIn, signOut} from './lib/jellyfin';
+import {saveSeerr, testSeerr} from './lib/seerr';
+import {playAndOpen} from './lib/play';
+import type {SeerrTitle} from './lib/seerr';
+import {forgetNewSeason, lookAgain} from './lib/seasons';
+import {rate, toRate} from './lib/ratings';
+import {RatePanel} from './components/RatePanel';
+import type {MediaItem} from './lib/jellyfin';
+import {pickAgain, recoServer, saveRecoServer, sendRatings} from './lib/recos';
+import {catalog as pluginCatalog, catalogName, library as pluginLibrary, startPlugins, usePlugins} from './plugins';
+import {pluginOption, pluginOptions, pluginText} from './plugins/settings';
 
-/** how long after launch, or after Screensaver changes, the screensaver mount is checked */
-const SAVER_MOUNT_DELAY_MS = 10000;
-
-type Screen = 'home' | 'settings' | 'ambient' | 'guide';
+/** said when Jellyfin has refused the TV's sign-in */
+const JELLYFIN_DROPPED = 'Jellyfin signed this TV out: sign in again in Settings > Films & series';
+type Screen = 'home' | 'settings' | 'ambient' | 'guide' | 'media';
 
 const ROW = {apps: 'apps', sources: 'sources', misc: 'misc', dock: 'dock', live: 'livetv', channels: 'channels'} as const;
 /** the Live TV row: the Guide tile first, then its channels' tiles (channel:<channelId>) */
 const LIVE = {prefix: 'channel:', guide: 'livetv:guide'} as const;
+/** the Resume row (Films & séries): a Jellyfin title (media:item:<id>) or a title requested in Seerr (media:req:<tmdb id>) */
+const MEDIA = {row: 'resume', item: 'media:item:', req: 'media:req:', season: 'media:season:'} as const;
+/** an input on the home screen (Films & séries: the inputs with something plugged in) */
+const INPUT_PREFIX = 'input:';
+/** how often a Quick Connect code is checked, and for how long */
+/** a {"view":"controls"} relaunch this soon after Lumen came to the front came from another app (measured: 0.6 s after) */
+const FROM_APP_MS = 1500;
+/** a {"live"} launch on a cold start: how long it waits for Live TV's channels before starting on the channel's id alone */
+const LIVE_WAIT_MS = 4000;
+const QUICK_EVERY_MS = 2000;
+const QUICK_FOR_MS = 180000;
 /** the width of a channel tile's now/next block (.chan__info in theme/live-tv.css): the row scrolls on so the focused tile always has this to its right */
 const LIVE_INFO_W = 660;
 /** how much higher the Live TV row sits when focused, so its now/next block fits on screen */
@@ -58,7 +91,7 @@ const LIVE_BELOW = 150;
 const MISC = {lgHome: 'lg-home', settings: 'settings'} as const;
 /** Lumen Screensaver, the native side app: when it is installed it shows in place of the screensaver built into this page */
 const SIDE_SAVER = 'com.samrenfrew.lumen.native.saver';
-const OPTION = {liveTv: 'live-tv-row', ambient: 'ambient', ambientOn: 'ambient-on', saverShow: 'saver-show', ambientSeconds: 'ambient-seconds', ambientBrightness: 'ambient-brightness', fps: 'fps-counter', guidePreview: 'guide-preview', guideSound: 'guide-sound', homePreview: 'home-preview', restore: 'restore-backup', focus: 'focus-strength', firstRow: 'first-row', videoHours: 'video-hours', dockBlur: 'dock-blur', liquidDock: 'liquid-dock', reduceMotion: 'reduce-motion', hideNames: 'hide-names', showRecents: 'show-recents', dockHide: 'dock-hide', showAmPm: 'show-ampm', showAll: 'show-all-apps', weather: 'show-weather', homeCast: 'home-forecast', saverCast: 'saver-forecast', immichUrl: 'immich-url', immichKey: 'immich-key', immichTest: 'immich-test', city: 'weather-city', country: 'weather-country', idle: 'idle-screensaver', wpAuto: 'wp-auto', immichDays: 'immich-recent-days', wpType: 'wp-type', wpNew: 'wp-new', nightDim: 'night-dim', dockDim: 'dock-dim', captions: 'wallpaper-captions', darkMode: 'dark-mode', language: 'language', clock: 'clock-format', tvScripts: 'tv-scripts', tvHome: 'tv-home', tvPowerOn: 'tv-power-on', tvRestart: 'tv-restart', pvAgreements: 'privacy-agreements', pvLmt: 'privacy-lmt', pvLivePlus: 'privacy-liveplus', pvHosts: 'privacy-hosts', pvServices: 'privacy-services', pvUpdates: 'privacy-updates', blOn: 'brightness-on', blDayAt: 'brightness-day-at', blDay: 'brightness-day', blEveningAt: 'brightness-evening-at', blEvening: 'brightness-evening', blNightAt: 'brightness-night-at', blNight: 'brightness-night', blRamp: 'brightness-ramp', blEye: 'brightness-eye', sideGuide: 'side-guide', sideQuick: 'side-quick', sideSaver: 'side-saver', sideUpdate: 'side-update'} as const;
+const OPTION = {liveTv: 'live-tv-row', ambient: 'ambient', ambientOn: 'ambient-on', saverShow: 'saver-show', ambientSeconds: 'ambient-seconds', ambientBrightness: 'ambient-brightness', fps: 'fps-counter', guidePreview: 'guide-preview', guideSound: 'guide-sound', homePreview: 'home-preview', restore: 'restore-backup', focus: 'focus-strength', firstRow: 'first-row', videoHours: 'video-hours', dockBlur: 'dock-blur', liquidDock: 'liquid-dock', reduceMotion: 'reduce-motion', hideNames: 'hide-names', showRecents: 'show-recents', dockHide: 'dock-hide', showAmPm: 'show-ampm', showAll: 'show-all-apps', weather: 'show-weather', homeCast: 'home-forecast', saverCast: 'saver-forecast', immichUrl: 'immich-url', immichKey: 'immich-key', immichTest: 'immich-test', city: 'weather-city', country: 'weather-country', idle: 'idle-screensaver', wpAuto: 'wp-auto', immichDays: 'immich-recent-days', wpType: 'wp-type', wpNew: 'wp-new', nightDim: 'night-dim', dockDim: 'dock-dim', captions: 'wallpaper-captions', darkMode: 'dark-mode', language: 'language', clock: 'clock-format', tvScripts: 'tv-scripts', tvHome: 'tv-home', tvPowerOn: 'tv-power-on', tvRestart: 'tv-restart', pvAgreements: 'privacy-agreements', pvLmt: 'privacy-lmt', pvLivePlus: 'privacy-liveplus', pvHosts: 'privacy-hosts', pvServices: 'privacy-services', pvUpdates: 'privacy-updates', blOn: 'brightness-on', blDayAt: 'brightness-day-at', blDay: 'brightness-day', blEveningAt: 'brightness-evening-at', blEvening: 'brightness-evening', blNightAt: 'brightness-night-at', blNight: 'brightness-night', blRamp: 'brightness-ramp', blEye: 'brightness-eye', jfUrl: 'jf-url', jfQuick: 'jf-quick', jfUser: 'jf-user', jfPass: 'jf-pass', jfSignIn: 'jf-signin', jfOut: 'jf-signout', seerrUrl: 'seerr-url', seerrKey: 'seerr-key', seerrTest: 'seerr-test', homeInputs: 'home-inputs', aiServer: 'ai-server', aiRedo: 'ai-redo', aiRow: 'ai-row', autoSeasons: 'auto-seasons', playIn: 'play-in', resumePicture: 'resume-picture', sideGuide: 'side-guide', sideQuick: 'side-quick', sideSaver: 'side-saver', sideUpdate: 'side-update'} as const;
 const WP_AUTO_CHOICES = [0, 0.5, 1, 5, 15, 30, 60];   // minutes
 /** when the video wallpaper plays (Settings > Wallpaper > Video wallpaper hours): [first hour, hour it stops]; always = no limit */
 const VIDEO_HOURS: Record<string, [number, number]> = {day: [7, 19], evening: [17, 23], night: [19, 7]};
@@ -87,6 +120,10 @@ const TOP_ITEMS: TileModel[] = [
 
 
 const LUMEN_IDS = ['com.samrenfrew.lumen', 'com.samrenfrew.lumen.dev'];
+/** Lumen Native, which the TV scripts may also point Home and power-on at: shown by name here, and left alone (its own Settings, or
+ *  home-switch.sh, change it), so OK here never moves Home back to this app by mistake */
+const NATIVE_ID = 'com.samrenfrew.lumen.native';
+const ON_NATIVE = "Lumen Native has this. Change it in Lumen Native's Settings.";
 /** Settings > Brightness: the start times on offer, every half hour from `from` to `to` o'clock (past 24 wraps to the next morning) */
 const halfHours = (from: number, to: number) => {
 	const out: string[] = [];
@@ -105,21 +142,23 @@ function tvOptions (tv: TvState | null, busy: string): OptionItem[] {
 	const onOff = (v: string) => v === 'on' ? 'On' : v === 'off' ? 'Off' : 'Not on this TV';
 	const rows: OptionItem[] = [];
 	const lumenHome = !!tv && LUMEN_IDS.indexOf(tv.home) >= 0;
+	const homeNative = !!tv && tv.home === NATIVE_ID;
 	const nWhy = tv ? nativeWhy(tv) : '';
 	rows.push({
 		id: OPTION.tvHome, group: 'tv', label: 'Home button opens',
-		description: pre + (nWhy && !lumenHome ? nWhy : "Which app LG's own Home routes open: the Home button, Exit, and Back out of an app. Lumen's LG Home button still opens LG Home. LG Input Hook can keep its Home mapping."),
-		value: lumenHome,
-		valueText: shown(OPTION.tvHome, lumenHome ? 'Lumen' : nWhy ? 'Not available' : 'LG Home')
+		description: pre + (homeNative ? ON_NATIVE + ' ' : '') + (nWhy && !lumenHome ? nWhy : "Which app LG's own Home routes open: the Home button, Exit, and Back out of an app. Lumen's LG Home button still opens LG Home. LG Input Hook can keep its Home mapping."),
+		value: lumenHome || homeNative,
+		valueText: shown(OPTION.tvHome, homeNative ? 'Lumen Native' : lumenHome ? 'Lumen' : nWhy ? 'Not available' : 'LG Home')
 	});
 	const pWhy = tv ? powerOnWhy(tv) : '';
 	const powerLumen = !!tv && LUMEN_IDS.indexOf(tv.powerOn) >= 0;
+	const powerNative = !!tv && tv.powerOn === NATIVE_ID;
 	const pending = powerOnPending(tv);
 	rows.push({
 		id: OPTION.tvPowerOn, group: 'tv', label: 'When the TV turns on',
-		description: pre + (pWhy && !powerLumen ? pWhy : 'Lumen: the power button and a start after a power cut open Lumen first, before Live TV is drawn. Casting, Wake-on-LAN and HDMI-CEC still go where they ask. Takes effect after the TV restarts.'),
-		value: powerLumen,
-		valueText: shown(OPTION.tvPowerOn, (powerLumen ? 'Lumen' : pWhy ? 'Not available' : 'Last input') + (pending ? ' (after a restart)' : ''))
+		description: pre + (powerNative ? ON_NATIVE + ' ' : '') + (pWhy && !powerLumen ? pWhy : 'Lumen: the power button and a start after a power cut open Lumen first, before Live TV is drawn. Casting, Wake-on-LAN and HDMI-CEC still go where they ask. Takes effect after the TV restarts.'),
+		value: powerLumen || powerNative,
+		valueText: shown(OPTION.tvPowerOn, (powerNative ? 'Lumen Native' : powerLumen ? 'Lumen' : pWhy ? 'Not available' : 'Last input') + (pending ? ' (after a restart)' : ''))
 	});
 	if (pending) rows.push({
 		id: OPTION.tvRestart, group: 'tv', label: 'Restart the TV now',
@@ -213,6 +252,7 @@ function onTvOption (id: string, tv: TvState | null, run: (id: string, job: () =
 	if (!tv) { toast(isWebOS() ? 'Still checking the TV' : 'Only on the TV'); return true; }
 	if (!scriptsReady(tv)) { toast(NEEDS_SCRIPTS.trim()); return true; }
 	if (id === OPTION.tvRestart) { run(id, () => reboot().then(() => 'Restarting the TV')); return true; }
+	if ((id === OPTION.tvHome && tv.home === NATIVE_ID) || (id === OPTION.tvPowerOn && tv.powerOn === NATIVE_ID)) { toast(ON_NATIVE); return true; }
 	if (id === OPTION.tvHome && home[id] === 'nativeOn' && nativeWhy(tv)) { toast(nativeWhy(tv), 'error'); return true; }
 	if (id === OPTION.tvPowerOn && home[id] === 'powerOnOn' && powerOnWhy(tv)) { toast(powerOnWhy(tv), 'error'); return true; }
 	// what the settings service does with a key it never had is untried, so a setting the TV lacks is never written
@@ -225,7 +265,7 @@ function onTvOption (id: string, tv: TvState | null, run: (id: string, job: () =
 
 export function App () {
 	// opened by watch.sh for the TV's screensaver: the first frame is the screensaver, so the home screen never shows first
-	const [screen, setScreen] = useState<Screen>(() => import.meta.env.DEV && /[?&]settings/.test(location.search) ? 'settings' : startParams().view === 'ambient' && loadConfig().ambientOn ? 'ambient' : 'home');
+	const [screen, setScreen] = useState<Screen>(() => import.meta.env.DEV && /[?&]settings/.test(location.search) ? 'settings' : startParams().view === 'ambient' && loadConfig().ambientOn ? 'ambient' : startParams().view === 'films' ? 'media' : 'home');
 	// Immich (Settings > Immich): whether a server is set up on the TV, and its albums; read again each time Settings opens
 	const [immich, setImmich] = useState<{ready: boolean; albums: {id: string; title: string}[]}>({ready: !!cachedServer(), albums: []});
 	// Settings > Immich: the address and key being typed, and how the last Test connection went
@@ -245,6 +285,7 @@ export function App () {
 	setClockMode(config.clockFormat);
 	// a cold start draws what the last launch showed (lib/boot.ts); the TV is asked again once the first frame is up
 	const [apps, setApps] = useState<AppEntry[]>(() => cachedApps(config.useHomebrew, config.showAllApps) || []);
+	const [inputsAsks, setInputsAsks] = useState(0);
 	const [inputs, setInputs] = useState<InputSource[]>(() => (isWebOS() && readCache<InputSource[]>(INPUTS_CACHE_KEY)) || []);
 	const [toast, setToast] = useState<ToastMessage | null>(null);
 	const [controls, setControls] = useState(false);
@@ -256,13 +297,87 @@ export function App () {
 	// a fresh install first looks for the settings backup on the TV (lib/backup.ts); nothing is seeded until that has answered
 	const [restoring, setRestoring] = useState(() => !hasSavedConfig());
 	const [focusRow, setFocusRow] = useState<{id: string; seq: number} | undefined>(undefined);
-	const live = useLiveTv(config.liveTvRow, screen === 'guide', config.liveChannels);
+	/** « Ce soir ? »: the titles drawn by the remote's Disney+ button, shown in the Resume row's place until Lumen leaves the front */
+	const [tonight, setTonight] = useState<MediaItem[] | null>(null);
+	const [tonightAsks, setTonightAsks] = useState(0);
+	// the plugins start after the first frame, as the other start-up reads, and before them (this effect comes first, with no delay), so
+	// the rows below are read once, with the plugins on; the toast is drawn by showToast, defined further down
+	const pluginToast = useRef<(text: string, kind?: 'info' | 'error') => void>(() => undefined);
+	useEffect(() => {
+		const start = () => startPlugins((text, kind) => pluginToast.current(text, kind));
+		return isWebOS() ? afterFirstFrame(start, 0) : (start(), () => undefined);
+	}, []);
+	const media = useMedia(config.autoSeasons);
+	// IPTV channels come from Jellyfin's Live TV (lib/iptv.ts), so Live TV is given the signed-in server
+	const live = useLiveTv(config.liveTvRow, screen === 'guide', config.liveChannels, media.jellyfin);
+	// a rating asked for what was just finished (lib/ratings.ts)
+	const [toRateNow, setToRateNow] = useState<MediaItem | null>(null);
+	/** Films & series opened on a request of the home row (OK on its tile) */
+	const [mediaRequest, setMediaRequest] = useState<{title: SeerrTitle; seq: number} | null>(null);
+	/** looks for something just finished to rate (set by the effect below); the player calls it when it closes */
+	const lookForRating = useRef<() => void>(() => undefined);
+	// the player, over whatever screen started it (that screen stays mounted and keeps its place)
+	const [playing, setPlaying] = useState<MediaItem | null>(null);
+	/** the IPTV channel playing in the live player (screens/LivePlayer.tsx) */
+	const [liveOn, setLiveOn] = useState<Channel | null>(null);
+	useEffect(() => { if (liveOn && !media.jellyfin) setLiveOn(null); }, [liveOn, media.jellyfin]);
+	/** a film or a channel is playing in Lumen: the screens underneath take no keys, and there is no screensaver */
+	const watching = !!playing || !!liveOn;
+	// Jellyfin refused the sign-in (lib/jellyfin.ts): said once a session, and the Films & series tile stays, leading to Settings
+	const jellyfinDropped = useMemo(() => !media.jellyfin && droppedByServer(), [media.jellyfin]);
+	const toldDropped = useRef(false);
+	useEffect(() => {
+		if (!jellyfinDropped) { toldDropped.current = false; return; }
+		if (!toldDropped.current) { toldDropped.current = true; showToast(tr(JELLYFIN_DROPPED), 'error'); }
+	}, [jellyfinDropped]);
+	/** what is prepared on the NAS's fast disk: the Resume tiles' banners (lib/prepared.ts), read while the home screen shows them */
+	const prepared = usePrepared(!!media.jellyfin && screen === 'home' && !watching);
+	useEffect(() => { if (playing && !media.jellyfin) setPlaying(null); }, [playing, media.jellyfin]);
+	/** plays a title where Settings > Films & series > Play in says: Lumen's player, or the Jellyfin app */
+	const playAsked = useRef({id: '', ticks: 0, seq: 0});
+	const playDone = useRef(0);
+	const [playAsks, setPlayAsks] = useState(0);
+	/** a {"live":"jf:…"} launch (Lumen Native's Live TV row), started by the effect below once the channels are there */
+	const liveAsked = useRef({id: '', seq: 0});
+	const liveDone = useRef(0);
+	const [liveAsks, setLiveAsks] = useState(0);
+	/** changes with each {"play"} launch: a title already in the player makes way for the new one */
+	const [playRun, setPlayRun] = useState(0);
+	const startPlay = useCallback((it: MediaItem) => {
+		const jf = media.jellyfin;
+		if (configRef.current.playIn === 'jellyfin' && jf) playAndOpen(jf, it, () => { showToast('Opening Jellyfin: pick it there'); return new Promise((done) => window.setTimeout(done, 1500)); });
+		else setPlaying(it);
+	}, [media.jellyfin]);
+	/** a New season request on its way: a second OK does nothing */
+	const seasonSending = useRef('');
+	// what was just finished is asked about once Lumen is back in front (and after a cold start)
+	useEffect(() => {
+		const jf = media.jellyfin;
+		if (!jf) return undefined;
+		// a panel already up stays: the next title waits in the queue (lib/ratings.ts)
+		const look = () => { if (!document.hidden) toRate(jf).then((it) => { if (it) setToRateNow((now) => now || it); }); };
+		lookForRating.current = look;
+		const cancel = afterFirstFrame(look, 1500);
+		document.addEventListener('visibilitychange', look);
+		return () => { cancel(); document.removeEventListener('visibilitychange', look); };
+	}, [media.jellyfin && media.jellyfin.token]);
+	// Settings > Films & series: what is being typed, the Quick Connect code waiting for approval, and how the last test went
+	const [mediaDraft, setMediaDraft] = useState(() => ({jfUrl: media.jellyfin ? media.jellyfin.url : '', user: '', pass: '', seerrUrl: media.seerr ? media.seerr.url : '', seerrKey: media.seerr ? media.seerr.key : ''}));
+	const [quick, setQuick] = useState<{url: string; code: string; secret: string; until: number} | null>(null);
+	// Settings > Films & series: the picks server for Discover's AI picks (lib/recos.ts)
+	const [aiServer, setAiServer] = useState(recoServer);
+	const [mediaTest, setMediaTest] = useState<{jellyfin: '' | 'testing' | 'failed'; seerr: '' | 'testing' | 'failed'}>({jellyfin: '', seerr: ''});
 
 	const showToast = useCallback((text: string, kind: ToastMessage['kind'] = 'info') => {
 		window.clearTimeout(toastTimer.current);
-		setToast({text, kind});
-		toastTimer.current = window.setTimeout(() => setToast(null), TIMING.toastMs);
+		const said = tr(text);
+		setToast({text: said, kind});
+		// long enough to read from the sofa: 2.2 s at the least, 4.5 s for an error, and more for a long line (about 14 characters a second)
+		toastTimer.current = window.setTimeout(() => setToast(null), Math.max(kind === 'error' ? TIMING.toastErrorMs : TIMING.toastMs, said.length * 70));
 	}, []);
+	pluginToast.current = showToast;
+	// the plugins the build has (plugins/index.ts): started once; Settings > Plugins follows them
+	const pluginsNow = usePlugins();
 
 	// Magic Remote scroll wheel = Up/Down (rows on the home screen, lists and grids elsewhere)
 	useEffect(() => {
@@ -286,30 +401,85 @@ export function App () {
 		});
 	}, []);
 
+	// when Lumen last came to the front: webOS shows it about 0.6 s before a relaunch from another app hands over the parameters, while a
+	// relaunch with Lumen already in front comes with no visibility change at all
+	const shownAt = useRef(0);
+	useEffect(() => {
+		const onShow = () => { if (!document.hidden) shownAt.current = Date.now(); };
+		document.addEventListener('visibilitychange', onShow);
+		return () => document.removeEventListener('visibilitychange', onShow);
+	}, []);
 	// launch parameters: {"view":"recent"} opens on the app grid (it opened the Recent row, which has gone: every app is in the grid)
 	useEffect(() => {
 		let seq = 0;
 		const apply = (p: LaunchParams) => {
+			// {"play":{...}} is Ciné Pierro's "Sur la TV": the effect below starts it, once Jellyfin is there on a cold start
+			if (p.play) { filmsFrom.current = ''; playAsked.current = {...p.play, seq: playAsked.current.seq + 1}; setLiveOn(null); setScreen('home'); setControls(false); setPlayAsks((n) => n + 1); return; }
+			// {"live":"jf:…","from":…} is a channel of Lumen Native's Live TV row: the live player on it, and Back goes back to the app in from
+			if (p.live) { saverFrom.current = ''; filmsFrom.current = ''; settingsFrom.current = ''; liveFrom.current = p.from || ''; liveAsked.current = {id: p.live, seq: liveAsked.current.seq + 1}; setPlaying(null); setScreen('home'); setControls(false); setLiveAsks((n) => n + 1); return; }
+			if (p.view !== 'controls' && p.view !== 'recent') liveFrom.current = '';
+			if (p.view !== 'settings' && p.view !== 'controls' && p.view !== 'recent') settingsFrom.current = '';
+			// {"view":"settings","page":"media"} is Lumen Native's Settings > Films & series: that page, and Back from it goes back to the app in from
+			if (p.view === 'settings') { saverFrom.current = ''; filmsFrom.current = ''; settingsFrom.current = p.from || ''; setPlaying(null); setLiveOn(null); setSettingsAt((s) => ({page: p.page as OptionGroup | undefined, seq: s.seq + 1})); setScreen('settings'); setControls(false); }
 			if (p.view === 'recent') setFocusRow({id: ROW.dock, seq: ++seq});
+			// {"view":"tonight"} is the remote's Disney+ button, rebound with LG Input Hook (tools/tv/remote.py): three titles to watch now,
+			// drawn by the library's plugin (Ciné Pierro's « Ce soir ? »); each press draws again
+			if (p.view === 'tonight') { saverFrom.current = ''; filmsFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); setTonightAsks((n) => n + 1); }
 			// watch.sh opens Lumen with {"view":"ambient"} when the TV's screensaver starts (Settings > Screensaver), with the app it came up over in from
 			if (p.view === 'ambient' && configRef.current.ambientOn) { ambientOpening.current = null; saverFrom.current = p.from || ''; setScreen('ambient'); }
+			// {"view":"films"} is Lumen Native's Films & series tile: Films & series, and Back from it goes back to the app in from
+			if (p.view === 'films') { saverFrom.current = ''; filmsFrom.current = p.from || ''; setPlaying(null); setLiveOn(null); setScreen('media'); setControls(false); }
 			// {"view":"guide"} is the remote's Guide button, rebound with LG Input Hook; the Guide only has data with the Live TV row on
-			if (p.view === 'guide' && configRef.current.liveTvRow) { setScreen('guide'); setControls(false); setGuideOpens((n) => n + 1); }
-			// {"view":"controls"} is the remote's gear button, bound by watch.sh while Lumen is in front: it opens Control Center on home, or closes it
-			if (p.view === 'controls') { saverFrom.current = ''; setScreen('home'); setControls((c) => !c); }
+			if (p.view === 'guide' && configRef.current.liveTvRow) { filmsFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('guide'); setControls(false); setGuideOpens((n) => n + 1); }
+			// {"view":"controls"} is the remote's settings button, rebound with LG Input Hook. From another app: Control Center over the home screen.
+			// With Lumen already in front: it opens or closes over whatever is on screen, a film playing included.
+			if (p.view === 'controls') {
+				if (document.hidden || Date.now() - shownAt.current < FROM_APP_MS) { saverFrom.current = ''; filmsFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(true); }
+				else setControls((open) => !open);
+			}
+			// {"view":"inputs"} is the remote's Source button, rebound with LG Input Hook (tools/tv/remote.py): the home screen with its Inputs panel
+			// open; pressed again while it is open, the next input (Home moves the focus down the list)
+			if (p.view === 'inputs') { saverFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); setInputsAsks((n) => n + 1); }
 			// a plain relaunch is the remote's Home button: back to the home screen from Settings, the Guide, the screensaver or Control Center
-			if (!p.view) { saverFrom.current = ''; setScreen('home'); setControls(false); }
+			if (!p.view) { setTonight(null); saverFrom.current = ''; filmsFrom.current = ''; setPlaying(null); setLiveOn(null); setScreen('home'); setControls(false); }
 		};
 		apply(startParams());
 		return onRelaunch(apply);
 	}, []);
+	// a {"play"} launch waiting: `done` once started, so a Jellyfin sign-in later does not start it again; only the latest one counts
+	useEffect(() => {
+		const want = playAsked.current;
+		const jf = media.jellyfin;
+		if (!jf || !want.id || want.seq === playDone.current) return;
+		playDone.current = want.seq;
+		const missing = () => { if (want.seq === playAsked.current.seq) showToast(tr('Lumen could not find this title'), 'error'); };
+		item(jf, want.id).then((it) => {
+			if (want.seq !== playAsked.current.seq) return;
+			if (!it) { missing(); return; }
+			setPlayRun(want.seq);
+			startPlay({...it, resumeTicks: want.ticks, startAt: want.ticks});
+		}, missing);
+	}, [playAsks, media.jellyfin, startPlay]);
+	// a {"live"} launch waiting: started once Live TV's channels are drawn (or after LIVE_WAIT_MS without them, on the id alone)
+	useEffect(() => {
+		const want = liveAsked.current;
+		if (!want.id || want.seq === liveDone.current) return undefined;
+		const start = (c: Channel) => { liveDone.current = want.seq; setLiveOn(c); };
+		if (!media.jellyfin) { liveDone.current = want.seq; showToast('Sign in to Jellyfin in Settings to watch IPTV channels', 'error'); return undefined; }
+		const found = live.channels.filter((c) => c.id === want.id)[0];
+		if (found) { start(found); return undefined; }
+		const alone: Channel = {id: want.id, signal: want.id, number: '', name: '', iptv: true};
+		if (live.channels.length > 0) { start(alone); return undefined; }
+		const timer = window.setTimeout(() => start(alone), LIVE_WAIT_MS);
+		return () => window.clearTimeout(timer);
+	}, [liveAsks, live.channels, media.jellyfin]);
 
-	// Start in remote (5-way) mode: hide the Magic Remote pointer whenever we come to the
-	// front. Shaking the remote still brings it back.
-	useEffect(() => hidePointerOnForeground(), []);
+	// Start in remote (5-way) mode: hide the Magic Remote pointer at launch only. Hiding it again at each return (the Home button, back from
+	// an app) made it slow to come back: the remote had to move a lot, where after webOS's own hide on an arrow press a small move does.
+	useEffect(() => hidePointer(), []);
 
-	// Load apps at start, whenever the Homebrew option changes, and each time Settings opens; refresh inputs whenever
-	// the app comes back to the foreground (labels or connections may have changed).
+	// Load apps at start, whenever the Homebrew option changes, whenever the app comes back to the foreground and each time Settings
+	// opens; refresh inputs on coming back too (labels or connections may have changed).
 	// With a list from the last launch on screen, the first read waits for the first frame; a changed option reads at once.
 	const appsShown = useRef(apps);
 	appsShown.current = apps;
@@ -329,8 +499,11 @@ export function App () {
 		readApps.current = read;
 		const wait = firstAppsRead.current && apps.length > 0;
 		firstAppsRead.current = false;
-		if (!wait) { read(); return undefined; }
-		return afterFirstFrame(read);
+		// Lumen stays open in the background, so an app installed or removed elsewhere shows up when it comes back
+		const onVisibility = () => { if (!document.hidden) read(); };
+		document.addEventListener('visibilitychange', onVisibility);
+		const cancel = wait ? afterFirstFrame(read) : (read(), () => undefined);
+		return () => { cancel(); document.removeEventListener('visibilitychange', onVisibility); };
 	}, [config.useHomebrew, config.showAllApps, showToast]);
 	// Lumen stays running for days, so an app installed meanwhile shows in Settings only if the list is read again there
 	useEffect(() => { if (screen === 'settings') readApps.current(); }, [screen]);
@@ -432,16 +605,56 @@ export function App () {
 	const ambientOpening = useRef<ReturnType<typeof shownWallpaper>>(null);
 	// the app the TV's screensaver came up over: a key that ends the screensaver goes back to it (a paused film), not to the home screen
 	const saverFrom = useRef('');
+	// the app that opened Films & series with {"view":"films"} (Lumen Native): Back from Films & series goes back to it, not to this home screen
+	const filmsFrom = useRef('');
+	// the app that opened the live player with {"live"} (Lumen Native's Live TV row), and Settings with {"view":"settings"}: Back goes back to it
+	const liveFrom = useRef('');
+	const settingsFrom = useRef('');
+	/** Settings opened by a launch on one page ({"page"}), else on its top page; seq remounts it */
+	const [settingsAt, setSettingsAt] = useState<{page?: OptionGroup; seq: number}>({seq: 0});
+	/** the live player closed: back to the app that opened it, unless Lumen went to the back (another app is in front already) */
+	const leaveLive = () => {
+		const from = liveFrom.current;
+		liveFrom.current = '';
+		setLiveOn(null);
+		if (from && !document.hidden) launchApp(from).catch(() => undefined);
+	};
+	// Settings left another way (the Home button): the next opening is on its top page
+	const wasSettings = useRef(false);
+	useEffect(() => {
+		if (screen === 'settings') wasSettings.current = true;
+		else if (wasSettings.current) { wasSettings.current = false; setSettingsAt((s) => s.page ? {seq: s.seq + 1} : s); }
+	}, [screen]);
+	const leaveSettings = () => {
+		const from = settingsFrom.current;
+		settingsFrom.current = '';
+		setSettingsAt((s) => ({seq: s.seq + 1}));
+		setScreen('home');
+		if (from) launchApp(from).catch(() => undefined);
+	};
+	const leaveMedia = () => {
+		const from = filmsFrom.current;
+		filmsFrom.current = '';
+		setScreen('home');
+		if (from) launchApp(from).catch(() => undefined);
+	};
 	useEffect(() => setVideoWallpaper(videoOn), [videoOn]);
 	useEffect(() => { setAmbientFlag(config.ambientOn); }, [config.ambientOn]);
-	// out of the launch's way: a mount left by an older build is taken out, as the TV's own screensaver state stops Hyperion
-	useEffect(() => { const t = window.setTimeout(() => setSaverMount(false), SAVER_MOUNT_DELAY_MS); return () => window.clearTimeout(t); }, []);
 	useEffect(() => { clearSaverOffFlag(); }, []);
 	useEffect(() => { setVideoPaused(screen !== 'home'); document.documentElement.classList.toggle('in-settings', screen === 'settings' || screen === 'guide'); }, [screen]);
 	const lastScreen = useRef(screen);
 	useEffect(() => { if (lastScreen.current !== screen) navMark(`${lastScreen.current}>${screen}`); lastScreen.current = screen; }, [screen]);
 
 	const updateConfig = (c: UserConfig) => { const next = withWallpaper(c); configRef.current = next; setConfig(next); saveConfig(next); scheduleBackup(next); };
+	// a change Lumen Native made in lumen-config.json (lib/backup.ts): shown and kept here, not written back
+	setBackupHooks(() => configRef.current, (c) => { const next = withWallpaper(c); configRef.current = next; setConfig(next); saveConfig(next); });
+	// the shared settings read again after start-up and each time Lumen comes back in front
+	useEffect(() => {
+		const look = () => { if (!document.hidden) void refreshFromBackup(); };
+		const cancel = afterFirstFrame(look, 2500);
+		document.addEventListener('visibilitychange', look);
+		return () => { cancel(); document.removeEventListener('visibilitychange', look); };
+	}, []);
 
 	// first run: put the installed apps on the home screen (the catalogue's favourites first)
 	useEffect(() => {
@@ -456,6 +669,9 @@ export function App () {
 
 	/** Lumen's screensaver straight away, without LG's showing first (the side app when it is installed, else the one built in); LG's own when Lumen's is not chosen (unless forced, from Control Center). */
 	const showScreensaver = (lumen = configRef.current.ambientOn) => {
+		// a film or a channel playing in Lumen stops first (Control Center's picture button can be pressed over one): it would play on, with
+		// its sound, under the screensaver
+		setPlaying(null); setLiveOn(null);
 		if (lumen) {
 			const own = () => { ambientOpening.current = videoOnRef.current ? null : shownWallpaper(); saverFrom.current = ''; setScreen('ambient'); };
 			appExists(SIDE_SAVER).then((side) => (side ? launchApp(SIDE_SAVER).catch(own) : own()));
@@ -473,7 +689,7 @@ export function App () {
 
 	// idle screensaver: after the chosen time on the home screen without a key press or pointer move, while the launcher is in front
 	useEffect(() => {
-		if (!config.ambientOn || !config.idleSeconds || videoOn || screen !== 'home' || controls) return;   // no screensaver of our own while the video plays
+		if (!config.ambientOn || !config.idleSeconds || videoOn || screen !== 'home' || controls || watching) return;   // no screensaver of our own while the video plays
 		let timer = 0;
 		const arm = () => {
 			window.clearTimeout(timer);
@@ -483,7 +699,7 @@ export function App () {
 		const events = ['keydown', 'mousemove', 'click'];
 		events.forEach((e) => window.addEventListener(e, arm));
 		return () => { window.clearTimeout(timer); events.forEach((e) => window.removeEventListener(e, arm)); };
-	}, [config.ambientOn, config.idleSeconds, videoOn, screen, controls]);
+	}, [config.ambientOn, config.idleSeconds, videoOn, screen, controls, watching]);
 	// the screensaver's first photo is loaded while the home screen is up, so the idle timer and Control Center's Art mode both open on it at once
 	useEffect(() => {
 		if (screen !== 'home') return;
@@ -513,9 +729,59 @@ export function App () {
 	const homeTiles = useMemo(() => {
 		const inFolder = config.folders.reduce((all, f) => all.concat(f.appIds), [] as string[]);
 		const open = (id: string) => running.indexOf(id) !== -1;
-		return shownApps.filter((a) => inFolder.indexOf(a.id) === -1).map((a): TileModel => ({...appTile(a), running: open(a.id)}))
-			.concat(folderTiles.map((f): TileModel => ({key: 'folder:' + f.name, label: f.name, color: '#3b4256', children: f.items.map((t) => t.imageUrl), running: f.items.some((t) => open(t.key))})));
-	}, [shownApps, folderTiles, config.folders, running]);
+		// Films & series only once Jellyfin is signed in; then each input with something plugged in, at the end
+		const plugged = config.homeInputs ? inputs.filter((i) => i.connected).map((i): TileModel => ({...inputTile(i), key: INPUT_PREFIX + i.appId})) : [];
+		// a sign-in Jellyfin refused keeps the tile: it opens Settings, where Lumen signs in again
+		return shownApps.filter((a) => inFolder.indexOf(a.id) === -1 && (a.id !== BUILTIN.media || !!media.jellyfin || jellyfinDropped)).map((a): TileModel => ({...appTile(a), running: open(a.id)}))
+			.concat(folderTiles.map((f): TileModel => ({key: 'folder:' + f.name, label: f.name, color: '#3b4256', children: f.items.map((t) => t.imageUrl), running: f.items.some((t) => open(t.key))})))
+			.concat(plugged);
+	}, [shownApps, folderTiles, config.folders, config.homeInputs, inputs, running, media.jellyfin, jellyfinDropped]);
+
+	// « Ce soir ? »: drawn at each press; it gives the Resume row back once Lumen leaves the front
+	useEffect(() => {
+		if (!tonightAsks) return;
+		const lib = pluginLibrary();
+		if (!lib || !lib.tonight || !media.jellyfin) { showToast(tr("Couldn't draw tonight's titles"), 'error'); return; }
+		let live = true;
+		lib.tonight().then((list) => {
+			if (!live) return;
+			if (!list.length) { showToast(tr('Nothing to watch tonight')); return; }
+			setTonight(list);
+			setFocusRow({id: MEDIA.row, seq: Date.now()});
+		}, () => { if (live) showToast(tr("Couldn't draw tonight's titles"), 'error'); });
+		return () => { live = false; };
+	}, [tonightAsks]);
+	useEffect(() => {
+		if (!tonight) return;
+		const away = () => { if (document.hidden) setTonight(null); };
+		document.addEventListener('visibilitychange', away);
+		return () => document.removeEventListener('visibilitychange', away);
+	}, [tonight]);
+
+	/** the Resume row: what is in progress in Jellyfin, then what was requested in Seerr and is not in the library yet */
+	const resumeTiles = useMemo((): TileModel[] => {
+		const jf = media.jellyfin;
+		if (!jf) return [];
+		const watching = (tonight || media.resume).map((it): TileModel => ({
+			key: MEDIA.item + it.id,
+			label: it.title,
+			resume: {title: it.title, subtitle: it.subtitle || (it.year ? String(it.year) : undefined), imageUrl: imageUrl(jf, it, 'Thumb', 640) || (it.stillOf ? imageUrl(jf, it, 'Still', 640) : '') || undefined, backdrop: imageUrl(jf, it, 'Backdrop', 1280) || undefined, progress: it.progress, ...quietTile(it)}
+		}));
+		const asked = media.pending.map((t): TileModel => ({
+			key: MEDIA.req + t.tmdbId,
+			label: t.title,
+			resume: {title: t.title, subtitle: t.year ? String(t.year) : undefined, imageUrl: t.backdropUrl, backdrop: t.backdropUrl, requested: true, percent: t.availability === 'downloading' ? t.percent : undefined,
+				declined: !!t.declined, waiting: !!t.pendingApproval}
+		}));
+		// new seasons of the series followed lead the row
+		const fresh = media.seasons.map((n): TileModel => ({
+			key: MEDIA.season + n.title.tmdbId,
+			label: n.title.title,
+			resume: {title: n.title.title, subtitle: `${tr('Season')} ${n.season}`, imageUrl: n.title.backdropUrl, backdrop: n.title.backdropUrl, badge: tr('New season')}
+		}));
+		// « Ce soir ? » shows only what was drawn
+		return tonight ? watching : fresh.concat(watching, asked);
+	}, [media.jellyfin, media.resume, media.pending, media.seasons, config.language, prepared, tonight]);
 
 	// the first row (in the glass bar) holds config.firstRow apps; the rest make a grid of rows as wide below it, like the tvOS home screen
 	// (the grid rows are 'dock', 'dock:1', 'dock:2'...)
@@ -530,7 +796,7 @@ export function App () {
 		return [guide].concat(rowChannels(live.channels, config.liveChannels).map((c): TileModel => ({
 			key: LIVE.prefix + c.id,
 			label: c.name,
-			live: {channel: c, number: c.number, name: c.name, logo: c.logoPath && live.logos[c.logoPath], at: live.now, loading: !!live.pending[c.signal], preview: homePreview, ...nowNextAt(live.listings[c.signal], live.now)}
+			live: {channel: c, number: c.number, name: c.name, logo: channelLogo(c, live.logos), at: live.now, loading: !!live.pending[c.signal], preview: homePreview, ...nowNextAt(live.listings[c.signal], live.now)}
 		})));
 	}, [config.liveTvRow, config.liveChannels, live.channels, live.listings, live.logos, live.now, live.pending, config.language, homePreviewKey]);
 	/** the furthest along the row a focused channel may sit with its now/next block still on the row (Row's slot) */
@@ -541,9 +807,10 @@ export function App () {
 	const rows: HomeRow[] = useMemo(() => {
 		const list: HomeRow[] = [{id: ROW.apps, label: 'Apps', items: homeTiles.slice(0, firstRow), emptyText: 'No apps selected — add some in Settings'}];
 		for (let at = firstRow, n = 0; at < homeTiles.length; at += firstRow, n++) list.push({id: n ? `${ROW.dock}:${n}` : ROW.dock, label: 'More apps', items: homeTiles.slice(at, at + firstRow)});
+		if (resumeTiles.length) list.push({id: MEDIA.row, label: tonight ? 'Tonight?' : 'Resume', titled: true, className: 'row--resume', below: LIVE_BELOW, slot: liveSlot, items: resumeTiles});
 		if (liveTiles.length) list.push({id: ROW.live, label: 'Live TV', titled: true, className: 'row--live', below: LIVE_BELOW, slot: liveSlot, items: liveTiles});
 		return list;
-	}, [homeTiles, shownInputs, config.language, firstRow, liveTiles, liveSlot]);
+	}, [homeTiles, shownInputs, config.language, firstRow, liveTiles, liveSlot, resumeTiles, tonight]);
 
 	// Settings' tabs are only built while Settings is open
 	const inSettings = screen === 'settings';
@@ -563,7 +830,7 @@ export function App () {
 			const lines = out.split('\n').map((l) => l.trim()).filter(Boolean);
 			const last = lines[lines.length - 1] || 'Done';
 			showToast(last.length > 160 ? last.slice(0, 157) + '...' : last, /refused|could not|cannot|not ours|no node|failed|left .* on/i.test(last) ? 'error' : 'info');
-		}, (e: unknown) => showToast(e instanceof Error ? e.message : String(e), 'error')).then(done, done);
+		}, () => showToast('The TV script failed', 'error')).then(done, done);
 	}, [showToast]);
 	// Settings > Side apps: what is installed and the newest releases, read when Settings opens and after each change (lib/sideapps.ts)
 	const [side, setSide] = useState<SideApps | null>(null);
@@ -578,10 +845,14 @@ export function App () {
 		// the Live TV row's channels: every channel, the row's ticked, in the row's order
 		if (config.liveTvRow && live.channels.length) {
 			const tile = (c: Channel): TileModel => {
-				const logo = c.logoPath && live.logos[c.logoPath];
+				const logo = channelLogo(c, live.logos);
 				return {key: c.id, label: `${c.number} · ${c.name}`, imageUrl: logo || undefined, plain: true, color: `linear-gradient(160deg, rgba(255, 255, 255, 0.1) 0%, rgba(0, 0, 0, 0.28) 100%) ${channelColor(c.name) || '#22263a'}`, wordmark: logo ? undefined : c.name};
 			};
-			list.push({id: ROW.channels, label: 'Channels', glyph: 'guide', noun: 'channels', items: live.channels.map(tile), shown: rowChannels(live.channels, config.liveChannels).map(tile)});
+			const shownRow = rowChannels(live.channels, config.liveChannels);
+			// thousands of IPTV channels would not fit a grid to tick: here, the aerial ones, Jellyfin's favourites and the row's; any other is put on
+			// the row from the Guide (OK held)
+			const offered = live.channels.filter((c) => !c.iptv || c.fav || shownRow.indexOf(c) >= 0);
+			list.push({id: ROW.channels, label: 'Channels', glyph: 'guide', noun: 'channels', items: offered.map(tile), shown: shownRow.map(tile)});
 		}
 		return list;
 	}, [inSettings, allApps, inputs, shownApps, shownInputs, config.language, config.liveTvRow, config.liveChannels, live.channels, live.logos]);
@@ -600,7 +871,9 @@ export function App () {
 				: {labels: ['Pictures', 'Video', 'Plain'], values: ['pictures', 'video', 'plain'], now: config.wallpaperType},
 			[OPTION.immichDays]: {labels: ['Last month', 'Last 3 months', 'Last 6 months', 'Last year'], values: [30, 90, 180, 365], now: config.immichRecentDays},
 			[OPTION.wpAuto]: {labels: ['Off', '30 sec', '1 min', '5 min', '15 min', '30 min', '60 min'], values: WP_AUTO_CHOICES, now: config.wpAutoMinutes},
-			[OPTION.dockHide]: {labels: ['Off', 'Down arrow', 'After idle', 'Both'], values: ['off', 'down', 'idle', 'both'], now: config.dockHide},
+			[OPTION.dockHide]: {labels: ['Off', 'After idle'], values: ['off', 'idle'], now: config.dockHide},
+			[OPTION.resumePicture]: {labels: ['Off', 'Quick', 'Normal'], values: ['off', 'quick', 'normal'], now: config.resumePicture},
+			[OPTION.playIn]: {labels: ['Lumen', 'The Jellyfin app'], values: ['lumen', 'jellyfin'], now: config.playIn},
 			[OPTION.ambientOn]: {labels: ['Enabled', 'Disabled'], values: ['on', 'off'], now: config.ambientOn ? 'on' : 'off'},
 			[OPTION.saverShow]: {labels: ['Wallpaper pictures', 'Immich photos'], values: ['wallpaper', 'immich'], now: config.saverShow},
 			[OPTION.idle]: {labels: ['Never', '30 seconds', '1 minute', '2 minutes', '5 minutes'], values: IDLE_SECONDS, now: config.idleSeconds},
@@ -645,6 +918,8 @@ export function App () {
 
 	// each page lists its options in this order (Settings.tsx GROUPS sets the order of the pages)
 	const options: OptionItem[] = useMemo(() => {
+		/** the plugin giving Films & series' catalog (Ciné Pierro), which replaces Seerr there */
+		const catalogBy = pluginCatalog() ? catalogName() || 'A plugin' : '';
 		const stills = config.wallpaperType === 'pictures' || config.wallpaperType === 'immich';
 		const saverImmich = immich.ready && config.saverShow === 'immich';
 		return [
@@ -655,6 +930,13 @@ export function App () {
 				label: 'Live TV row',
 				description: 'A row of TV channels under your apps, showing what is on now and next, with the Guide at the end. OK on a channel opens Live TV on it. Settings > Channels picks the channels.',
 				value: config.liveTvRow
+			},
+			{
+				id: OPTION.homeInputs,
+				group: 'home' as const,
+				label: 'Plugged-in inputs',
+				description: 'A tile at the end of your apps for each input with something plugged in and switched on, named as in the TV\'s input settings. OK switches to it.',
+				value: config.homeInputs
 			},
 			{
 				id: OPTION.firstRow,
@@ -679,10 +961,18 @@ export function App () {
 				value: config.showRecents
 			},
 			{
+				id: OPTION.resumePicture,
+				group: 'home' as const,
+				label: 'Resume picture',
+				description: 'On the Resume row, the title in focus shows its picture in place of the wallpaper once the focus rests. Quick: after 0.3 s. Normal: after 0.7 s, so moving along the row at a normal pace never loads one. Off: the wallpaper stays.',
+				value: config.resumePicture !== 'off',
+				...listed(OPTION.resumePicture)
+			},
+			{
 				id: OPTION.dockHide,
 				group: 'home' as const,
 				label: 'Hide the dock',
-				description: 'Down arrow: Down on the last row slides the dock away. After idle: it hides itself after 30 seconds without a key press. Any key brings it back.',
+				description: 'After idle: the dock hides itself after 30 seconds without a key press. Any key brings it back.',
 				value: config.dockHide !== 'off',
 				...listed(OPTION.dockHide)
 			},
@@ -926,6 +1216,127 @@ export function App () {
 				...listed(OPTION.immichDays)
 			}] : []),
 
+			// ----- Films & series (docs/films-series.md) -----
+			{
+				id: OPTION.jfUrl,
+				group: 'media' as const,
+				label: 'Jellyfin address',
+				description: 'Your Jellyfin server as you would open it in a browser at home: scheme, address and port, for example http://192.0.2.20:8096.',
+				value: mediaDraft.jfUrl !== '',
+				valueText: mediaDraft.jfUrl || 'Not set',
+				text: {value: mediaDraft.jfUrl, placeholder: 'http://192.0.2.20:8096'}
+			},
+			{
+				id: OPTION.jfQuick,
+				group: 'media' as const,
+				label: media.jellyfin ? 'Jellyfin' : 'Sign in with Quick Connect',
+				description: media.jellyfin
+					? 'Signed in. Your films and series in progress show on the home screen, and Films & series opens your library.'
+					: 'Shows a code. In Jellyfin on your phone, open your avatar > Quick Connect and type it: Lumen is then signed in, with no password typed on the TV.',
+				value: !!media.jellyfin,
+				valueText: media.jellyfin ? 'Connected' : quick ? quick.code : mediaTest.jellyfin === 'testing' ? 'Testing' : mediaTest.jellyfin === 'failed' ? 'Failed' : mediaDraft.jfUrl ? 'Not connected' : 'Address first'
+			},
+			...(media.jellyfin ? [{
+				id: OPTION.jfOut,
+				group: 'media' as const,
+				label: 'Sign out of Jellyfin',
+				description: 'Lumen forgets its Jellyfin sign-in. The Resume row and the Films & series tile go until you sign in again.',
+				value: false,
+				valueText: ''
+			}] : [{
+				id: OPTION.jfUser,
+				group: 'media' as const,
+				label: 'Or: user name',
+				description: 'To sign in with a user name and password instead of Quick Connect. The password is not kept, only the sign-in Jellyfin gives back.',
+				value: mediaDraft.user !== '',
+				valueText: mediaDraft.user || 'Not set',
+				text: {value: mediaDraft.user, placeholder: 'Your Jellyfin user name'}
+			}, {
+				id: OPTION.jfPass,
+				group: 'media' as const,
+				label: 'Password',
+				description: 'Your Jellyfin password. It is only sent to your server to sign in, and not kept.',
+				value: mediaDraft.pass !== '',
+				valueText: mediaDraft.pass ? '\u2022\u2022\u2022\u2022' : 'Not set',
+				text: {value: mediaDraft.pass, placeholder: 'Password'}
+			}, {
+				id: OPTION.jfSignIn,
+				group: 'media' as const,
+				label: 'Sign in',
+				description: 'Signs in to Jellyfin with the user name and password above.',
+				value: false,
+				valueText: ''
+			}]),
+			// with a plugin's catalog on, Seerr only shows when it is set (so it can be changed), marked as replaced
+			...(!catalogBy || mediaDraft.seerrUrl || media.seerr ? [{
+				id: OPTION.seerrUrl,
+				group: 'media' as const,
+				label: 'Seerr address',
+				description: (catalogBy ? `${catalogBy} (Settings > Plugins) replaces Seerr for Discover, search and requests; Lumen still asks Seerr for the new seasons of the series you follow. ` : '') + 'Your Seerr server, for example http://192.0.2.20:5055. With it, Films & series can find titles you do not have and request them.',
+				value: mediaDraft.seerrUrl !== '',
+				valueText: mediaDraft.seerrUrl || 'Not set',
+				text: {value: mediaDraft.seerrUrl, placeholder: 'http://192.0.2.20:5055'}
+			},
+			{
+				id: OPTION.seerrKey,
+				group: 'media' as const,
+				label: 'Seerr API key',
+				description: 'In Seerr: Settings > General > API Key. Requests made from the TV are made with it.',
+				value: mediaDraft.seerrKey !== '',
+				valueText: mediaDraft.seerrKey ? '\u2022\u2022\u2022\u2022 ' + mediaDraft.seerrKey.slice(-4) : 'Not set',
+				text: {value: mediaDraft.seerrKey, placeholder: 'The key from Seerr'}
+			},
+			{
+				id: OPTION.seerrTest,
+				group: 'media' as const,
+				label: 'Test Seerr',
+				description: 'Checks the address and the key with your Seerr server. When it passes, Lumen keeps them.',
+				value: !!media.seerr,
+				valueText: mediaTest.seerr === 'testing' ? 'Testing' : mediaTest.seerr === 'failed' ? 'Failed' : media.seerr ? 'Connected' : 'Not connected'
+			}] : []),
+
+			{
+				id: OPTION.aiServer,
+				group: 'media' as const,
+				label: 'Picks server',
+				description: catalogBy
+					? `lumen-recos on your NAS: it marks the copies prepared on the fast disk, and ${catalogBy} uses this address unless Settings > Plugins gives it another. Its address, for example http://192.0.2.20:8787.`
+					: 'For the For you row in Discover: lumen-recos on your NAS has Claude pick about ten titles a day from what Seerr offers, with a line on why. It keeps the Claude key and your taste profile (server/README.md). Its address, for example http://192.0.2.20:8787.',
+				value: aiServer !== '',
+				valueText: aiServer ? aiServer.replace(/^https?:\/\//, '') : 'Not set',
+				text: {value: aiServer, placeholder: 'http://192.0.2.20:8787'}
+			},
+			{
+				id: OPTION.playIn,
+				group: 'media' as const,
+				label: 'Play in',
+				description: 'Lumen: titles start at once in Lumen\'s own player. The Jellyfin app: Lumen opens it and asks it to play the title, as before.',
+				value: true,
+				...listed(OPTION.playIn)
+			},
+			{
+				id: OPTION.aiRow,
+				group: 'media' as const,
+				label: 'For you row',
+				description: 'Claude\'s picks at the top of Discover. Off: the row goes and Claude is not asked.',
+				value: config.aiRow
+			},
+			{
+				id: OPTION.autoSeasons,
+				group: 'media' as const,
+				label: 'Request new seasons',
+				description: 'When a series you follow gets a new season, request it in Seerr straight away. Off: it leads the Resume row with a New season badge and OK requests it.',
+				value: config.autoSeasons
+			},
+			...(aiServer ? [{
+				id: OPTION.aiRedo,
+				group: 'media' as const,
+				label: 'Pick again today',
+				description: 'The picks server forgets today\'s picks and has Claude pick again now (one more request on your key). Discover shows them once they are made.',
+				value: false,
+				valueText: ''
+			}] : []),
+
 			// ----- Language and Region -----
 			{
 				id: OPTION.language,
@@ -1009,9 +1420,11 @@ export function App () {
 				label: 'Liquid glass dock (dev builds)',
 				description: 'The dock bends the picture at its edges, like Liquid Glass on Apple TV. Too slow for everyday use on this TV, so only dev builds offer it.',
 				value: config.liquidDock
-			}] : [])
+			}] : []),
+			// ----- Plugins (plugins/settings.ts): only when the build has one -----
+			...pluginOptions()
 		];
-	}, [config, choices, immich.ready, immichDraft, immichTest, tv, tvBusy, side]);
+	}, [config, choices, immich.ready, immichDraft, immichTest, media.jellyfin, media.seerr, mediaDraft, quick, mediaTest, aiServer, pluginsNow, tv, tvBusy, side]);
 
 	const wallpaper: WallpaperTab = useMemo(() => {
 		if (!inSettings) return {categories: [], entries: [], onPick: () => undefined};
@@ -1085,14 +1498,61 @@ export function App () {
 		launchApp(id).catch(() => showToast(`Couldn't open ${label}`, 'error'));
 	};
 
+	/** An aerial channel opens in LG's Live TV; an IPTV one plays in Lumen's live player. */
 	const watchChannel = useCallback((c: Channel) => {
+		if (c.iptv) {
+			liveFrom.current = '';
+			if (media.jellyfin) setLiveOn(c);
+			else showToast('Sign in to Jellyfin in Settings to watch IPTV channels', 'error');
+			return;
+		}
 		openChannel(c.id).catch(() => showToast(`Couldn't open ${c.name}`, 'error'));
-	}, [showToast]);
+	}, [showToast, media.jellyfin]);
 
 	const onActivate = useCallback((_rowId: string, item: TileModel) => {
 		if (item.key === LIVE.guide) { setScreen('guide'); return; }
-		if (item.key.indexOf(LIVE.prefix) === 0) { openChannel(item.key.slice(LIVE.prefix.length)).catch(() => showToast(`Couldn't open ${item.label}`, 'error')); return; }
+		if (item.key.indexOf(MEDIA.item) === 0) {
+			const jf = media.jellyfin;
+			const it = (tonight || []).concat(media.resume).filter((x) => MEDIA.item + x.id === item.key)[0];
+			if (tonight) setTonight(null);
+			if (jf && it) startPlay(it);
+			return;
+		}
+		if (item.key.indexOf(MEDIA.season) === 0) {
+			const n = media.seasons.filter((x) => MEDIA.season + x.title.tmdbId === item.key)[0];
+			// through the plugin's catalog when one is on (the person's own request), else Seerr
+			const source = seasonSource(media.seerr);
+			if (!n || !source || seasonSending.current === item.key) return;
+			seasonSending.current = item.key;
+			source.request(n.title, n.season).catch(() => 'Seerr did not take the request').then((r) => {
+				seasonSending.current = '';
+				if (r !== true) { showToast(tr(r), 'error'); return; }
+				showToast(`${tr('Requested')} · ${n.title.title} · ${tr('Season')} ${n.season}`);
+				forgetNewSeason(n.title.tmdbId);
+				media.dropSeason(n.title.tmdbId);
+				media.refresh();
+			});
+			return;
+		}
+		// a request: its sheet in Films & series, among the person's other requests (its trailer, its cast, where it is)
+		if (item.key.indexOf(MEDIA.req) === 0) {
+			const t = media.pending.filter((x) => MEDIA.req + x.tmdbId === item.key)[0];
+			if (t) { setMediaRequest({title: t, seq: Date.now()}); setScreen('media'); }
+			return;
+		}
+		if (item.key.indexOf(INPUT_PREFIX) === 0) { open(item.key.slice(INPUT_PREFIX.length), item.label); return; }
+		if (item.key.indexOf(LIVE.prefix) === 0) {
+			const id = item.key.slice(LIVE.prefix.length);
+			const c = live.channels.filter((x) => x.id === id)[0];
+			if (c) watchChannel(c);
+			else openChannel(id).catch(() => showToast(`Couldn't open ${item.label}`, 'error'));
+			return;
+		}
 		if (item.key === MISC.settings || item.key === BUILTIN.settings) { setScreen('settings'); return; }
+		if (item.key === BUILTIN.media) {
+			if (!media.jellyfin && droppedByServer()) { showToast(tr(JELLYFIN_DROPPED), 'error'); setScreen('settings'); return; }
+			setMediaRequest(null); setScreen('media'); return;
+		}
 		if (item.key === 'screensaver') { startScreensaver().catch(() => showToast("Couldn't start the screensaver (it needs the Homebrew Channel)", 'error')); return; }
 		if (item.key === MISC.lgHome) { launchLgHome().catch(() => showToast("Couldn't open LG Home", 'error')); return; }
 		if (item.key === 'controls') { setControls(true); return; }
@@ -1101,10 +1561,11 @@ export function App () {
 			updateConfig({...c, recentIds: [item.key].concat(c.recentIds.filter((x) => x !== item.key)).slice(0, RECENT_MAX)});
 		}
 		open(item.key, item.label);
-	}, [showToast]);
+	}, [showToast, media.jellyfin, media.resume, media.seasons, media.seerr, media.refresh, media.dropSeason, startPlay, tonight, live.channels, watchChannel]);
 
 	/** hold OK on an app: move it one place along the home rows, or take it off the home screen */
 	const onEdit = useCallback((action: 'move' | 'remove' | 'uninstall' | 'folder-add' | 'folder-out', _rowId: string, key: string, arg: number | string = 0) => {
+		if (key.indexOf(INPUT_PREFIX) === 0) return;    // a plugged-in input's tile is not an app: it cannot be moved, removed or put in a folder
 		const c = configRef.current;
 		const strip = (folders: UserConfig['folders']) => folders.map((f) => ({...f, appIds: f.appIds.filter((id) => id !== key)}));
 		if (action === 'uninstall') {
@@ -1142,6 +1603,23 @@ export function App () {
 		updateConfig({...c, appIds: next.concat(kept)});
 	}, [allApps]);
 
+	/** the IPTV channels, the live player's to zap through (one list, so the player's effects do not start again on every render) */
+	const iptvChannels = useMemo(() => live.channels.filter((c) => c.iptv), [live.channels]);
+	/** the Live TV row's channels by id, for the Guide's stars */
+	const inRow = useMemo(() => {
+		const out: Record<string, true> = {};
+		rowChannels(live.channels, config.liveChannels).forEach((c) => { out[c.id] = true; });
+		return out;
+	}, [live.channels, config.liveChannels]);
+	/** OK held on a channel in the Guide: onto the Live TV row (at its end) or off it, the same list as Settings > Channels */
+	const pinChannel = useCallback((c: Channel) => {
+		const cfg = configRef.current;
+		const ids = rowChannels(live.channels, cfg.liveChannels).map((x) => x.id);
+		const had = ids.indexOf(c.id) >= 0;
+		updateConfig({...cfg, liveChannels: toggleId(ids, c.id)});
+		showToast(`${c.name} · ${tr(had ? 'Taken off the Live TV row' : 'Added to the Live TV row')}`);
+	}, [live.channels, showToast]);
+
 	const onToggle = useCallback((tabId: string, key: string) => {
 		if (tabId === ROW.channels) {
 			updateConfig({...config, liveChannels: toggleId(rowChannels(live.channels, config.liveChannels).map((c) => c.id), key)});
@@ -1167,14 +1645,90 @@ export function App () {
 		}).catch(() => { setImmichTest('failed'); showToast('Couldn\'t save the Immich settings on the TV', 'error'); });
 	}, [immichDraft, showToast]);
 
+	/** Jellyfin is signed in: keep it, read the Resume row, and put Films & series first on the home screen the first time */
+	const jellyfinSignedIn = useCallback((srv: Parameters<typeof saveJellyfin>[0]) => {
+		saveJellyfin(srv);
+		setQuick(null);
+		setMediaTest((m) => ({...m, jellyfin: ''}));
+		setMediaDraft((d) => ({...d, pass: ''}));
+		media.refresh();
+		const c = configRef.current;
+		if (c.appIds.indexOf(BUILTIN.media) === -1) updateConfig({...c, appIds: ([BUILTIN.media] as string[]).concat(c.appIds)});
+		showToast('Signed in to Jellyfin');
+	}, [media.refresh, showToast]);
+
+	// a Quick Connect code: checked until it is approved in Jellyfin or runs out
+	useEffect(() => {
+		if (!quick) return undefined;
+		let stop = false;
+		const check = () => {
+			if (stop) return;
+			if (Date.now() > quick.until) { setQuick(null); showToast('The Quick Connect code ran out', 'error'); return; }
+			quickConnectCheck(quick.url, quick.secret).then((srv) => {
+				if (stop) return;
+				if (srv) jellyfinSignedIn(srv); else window.setTimeout(check, QUICK_EVERY_MS);
+			}, () => { if (!stop) window.setTimeout(check, QUICK_EVERY_MS); });
+		};
+		const first = window.setTimeout(check, QUICK_EVERY_MS);
+		return () => { stop = true; window.clearTimeout(first); };
+	}, [quick, jellyfinSignedIn, showToast]);
+
+	const mediaAction = useCallback((optionId: string) => {
+		if (optionId === OPTION.jfQuick) {
+			if (media.jellyfin) return;
+			if (!cleanUrl(mediaDraft.jfUrl)) { showToast('Set the Jellyfin address first', 'error'); return; }
+			setMediaTest((m) => ({...m, jellyfin: 'testing'}));
+			quickConnectStart(mediaDraft.jfUrl).then((r) => {
+				if (typeof r === 'string') { setMediaTest((m) => ({...m, jellyfin: 'failed'})); showToast(r, 'error'); return; }
+				setMediaTest((m) => ({...m, jellyfin: ''}));
+				setMediaDraft((d) => ({...d, jfUrl: r.url}));
+				setQuick({...r, until: Date.now() + QUICK_FOR_MS});
+				showToast(`Quick Connect code ${r.code}: type it in Jellyfin, avatar > Quick Connect`);
+			});
+		} else if (optionId === OPTION.jfSignIn) {
+			setMediaTest((m) => ({...m, jellyfin: 'testing'}));
+			signIn(mediaDraft.jfUrl, mediaDraft.user, mediaDraft.pass).then((r) => {
+				if (typeof r === 'string') { setMediaTest((m) => ({...m, jellyfin: 'failed'})); showToast(r, 'error'); return; }
+				jellyfinSignedIn(r);
+			});
+		} else if (optionId === OPTION.jfOut) {
+			signOut();
+			media.refresh();
+			showToast('Signed out of Jellyfin');
+		} else if (optionId === OPTION.seerrTest) {
+			setMediaTest((m) => ({...m, seerr: 'testing'}));
+			testSeerr({url: mediaDraft.seerrUrl, key: mediaDraft.seerrKey}).then((r) => {
+				if (typeof r === 'string') { setMediaTest((m) => ({...m, seerr: 'failed'})); showToast(r, 'error'); return; }
+				saveSeerr(r);
+				setMediaDraft((d) => ({...d, seerrUrl: r.url}));
+				setMediaTest((m) => ({...m, seerr: ''}));
+				media.refresh();
+				showToast('Connected to Seerr');
+			});
+		}
+	}, [media.jellyfin, media.refresh, mediaDraft, jellyfinSignedIn, showToast]);
+
 	/** text typed on a Settings text page */
 	const onText = useCallback((optionId: string, value: string) => {
+		const v = value.trim();
+		const said = pluginText(optionId, v);
+		if (said !== null) { if (said) showToast(said, 'error'); return; }
+		if (optionId === OPTION.jfUrl) { setMediaDraft((d) => ({...d, jfUrl: v})); setQuick(null); }
+		else if (optionId === OPTION.jfUser) setMediaDraft((d) => ({...d, user: v}));
+		else if (optionId === OPTION.jfPass) setMediaDraft((d) => ({...d, pass: value}));
+		else if (optionId === OPTION.seerrUrl) setMediaDraft((d) => ({...d, seerrUrl: v}));
+		else if (optionId === OPTION.seerrKey) setMediaDraft((d) => ({...d, seerrKey: v}));
+		else if (optionId === OPTION.aiServer) {
+			if (saveRecoServer(v)) setAiServer(recoServer());
+			else showToast('The address should look like http://192.0.2.20:8787, with no path', 'error');
+		}
 		if (optionId === OPTION.immichUrl) setImmichDraft((d) => ({...d, url: value.trim()}));
 		else if (optionId === OPTION.immichKey) setImmichDraft((d) => ({...d, key: value.trim()}));
 		setImmichTest('');
 	}, []);
 
 	const onOption = useCallback((optionId: string) => {
+		if (pluginOption(optionId)) return;
 		if (onTvOption(optionId, tv, runTv, showToast)) return;
 		// a side app's row installs or removes it; Update brings each one that is on up to the newest release
 		const sideRow = SIDE_ROWS.filter((r) => r.option === optionId)[0];
@@ -1195,6 +1749,11 @@ export function App () {
 			return;
 		}
 		if (optionId === OPTION.immichTest) { testImmich(); return; }
+		if (optionId === OPTION.jfQuick || optionId === OPTION.jfSignIn || optionId === OPTION.jfOut || optionId === OPTION.seerrTest) { mediaAction(optionId); return; }
+		if (optionId === OPTION.aiRedo) { pickAgain().then((ok) => showToast(ok ? 'Claude is picking again: Discover shows the new picks in a minute or two' : 'The picks server did not answer', ok ? undefined : 'error')); return; }
+		if (optionId === OPTION.aiRow) { updateConfig({...config, aiRow: !config.aiRow}); return; }
+		if (optionId === OPTION.autoSeasons) { updateConfig({...config, autoSeasons: !config.autoSeasons}); lookAgain(); window.setTimeout(media.refresh, 300); return; }
+		if (optionId === OPTION.homeInputs) { updateConfig({...config, homeInputs: !config.homeInputs}); return; }
 		if (optionId === OPTION.liveTv) updateConfig({...config, liveTvRow: !config.liveTvRow});
 		else if (optionId === OPTION.showAmPm) updateConfig({...config, showAmPm: !config.showAmPm});
 		else if (optionId === OPTION.showAll) updateConfig({...config, showAllApps: !config.showAllApps});
@@ -1208,7 +1767,7 @@ export function App () {
 		else if (optionId === OPTION.dockDim) updateConfig({...config, dockDim: !config.dockDim});
 		else if (optionId === OPTION.captions) updateConfig({...config, wallpaperCaptions: !config.wallpaperCaptions});
 		else if (optionId === OPTION.wpNew) updateConfig({...config, wpNewOnLaunch: !config.wpNewOnLaunch});
-	}, [config, immich.ready, testImmich, tv, runTv, showToast, side, readSide]);
+	}, [config, immich.ready, testImmich, mediaAction, tv, runTv, showToast, side, readSide]);
 
 	/** a value picked from an option's pop-up list */
 	const onChoose = useCallback((optionId: string, index: number) => {
@@ -1231,6 +1790,8 @@ export function App () {
 		else if (optionId === OPTION.homePreview) updateConfig({...c, homePreview: v === 'on'});
 		else if (optionId === OPTION.guideSound) updateConfig({...c, guideSound: v === 'on'});
 		else if (optionId === OPTION.dockHide) updateConfig({...c, dockHide: v});
+		else if (optionId === OPTION.resumePicture) updateConfig({...c, resumePicture: v});
+		else if (optionId === OPTION.playIn) updateConfig({...c, playIn: v});
 		else if (optionId === OPTION.ambientOn) {
 			updateConfig({...c, ambientOn: v === 'on'});
 		}
@@ -1274,10 +1835,22 @@ export function App () {
 	return (
 		<>
 			{/* Home stays mounted under Settings so it keeps its focus position. */}
-			<Home rows={rows} tiles={TILES_FOR[firstRow] || TILES_FOR[6]} perRow={firstRow} topItems={TOP_ITEMS} inputs={shownInputs.map(inputTile)} active={screen === 'home' && !controls} onActivate={onActivate} showPeriod={config.showAmPm} onEdit={onEdit} folders={folderMap} weather={weather} weatherLine={config.showWeather && !(config.homeForecast && config.homeForecastSize === 'large')} forecast={config.homeForecast ? config.homeForecastSize as 'small' | 'large' : undefined} dockHide={config.dockHide} dockDim={config.dockDim} captions={config.wallpaperCaptions} focusRow={focusRow} />
+			<Home rows={rows} tiles={TILES_FOR[firstRow] || TILES_FOR[6]} perRow={firstRow} topItems={TOP_ITEMS} inputs={shownInputs.map(inputTile)} openInputs={inputsAsks} active={screen === 'home' && !controls && !toRateNow && !watching} onActivate={onActivate} showPeriod={config.showAmPm} onEdit={onEdit} folders={folderMap} weather={weather} weatherLine={config.showWeather && !(config.homeForecast && config.homeForecastSize === 'large')} forecast={config.homeForecast ? config.homeForecastSize as 'small' | 'large' : undefined} dockHide={config.dockHide} dockDim={config.dockDim} captions={config.wallpaperCaptions} focusRow={focusRow} resumePicture={config.resumePicture} />
 			{screen === 'ambient' && <Ambient show={config.saverShow} source={config.ambient} pictures={config.wallpaperPicks} seconds={config.ambientSeconds} backlight={AMBIENT_BACKLIGHT[config.ambientBrightness]} weather={weather} weatherLine={config.showWeather && !(config.saverForecast && config.saverForecastSize === 'large')} forecast={config.saverForecast ? config.saverForecastSize as 'small' | 'large' : undefined} showPeriod={config.showAmPm} opening={ambientOpening.current} onExit={leaveAmbient} />}
-			{screen === 'guide' && <Guide key={guideOpens} channels={live.channels} listings={live.listings} logos={live.logos} now={live.now} schedule={live.schedule} pending={live.pending} full={config.guideFull} preview={__LUMEN_DEV__ && config.guidePreview} sound={config.guideSound} onMode={(full) => { if (configRef.current.guideFull !== full) updateConfig({...configRef.current, guideFull: full}); }} active={!controls} onOpen={watchChannel} onClose={() => setScreen('home')} />}
-			{screen === 'settings' && <Settings tabs={tabs} wallpaper={wallpaper} options={options} active onToggle={onToggle} onReorder={onReorder} onOption={onOption} onChoose={onChoose} onText={onText} onClose={() => setScreen('home')} />}
+			{screen === 'guide' && <Guide key={guideOpens} channels={live.channels} groups={live.groups} category={live.category} onCategory={live.setCategory} listings={live.listings} logos={live.logos} now={live.now} schedule={live.schedule} pending={live.pending} full={config.guideFull} preview={__LUMEN_DEV__ && config.guidePreview} sound={config.guideSound} onMode={(full) => { if (configRef.current.guideFull !== full) updateConfig({...configRef.current, guideFull: full}); }} active={!controls && !watching} onOpen={watchChannel} inRow={inRow} onPin={pinChannel} browse={live.browse} onClose={() => setScreen('home')} />}
+			{playing && media.jellyfin && <Player key={playRun} server={media.jellyfin} item={playing} active={!controls} onToast={showToast}
+				onClose={() => { setPlaying(null); window.setTimeout(() => { media.refresh(); lookForRating.current(); }, 1500); }}
+				onFallback={(it) => { setPlaying(null); const jf = media.jellyfin; if (jf) playAndOpen(jf, it, () => Promise.resolve()); }} />}
+			{liveOn && media.jellyfin && <LivePlayer server={media.jellyfin} channels={iptvChannels} groups={live.groups} category={live.category} onCategory={live.setCategory} start={liveOn} listings={live.listings} logos={live.logos} now={live.now} pending={live.pending} browse={live.browse}
+				active={!controls} onToast={showToast} onClose={leaveLive} />}
+			{/* over Films & series too: a film finished from there is rated as its sheet comes back */}
+			{toRateNow && (screen === 'home' || screen === 'media') && !watching && <RatePanel title={toRateNow.title} active={!controls && !watching} onDone={(score) => {
+				if (!rate(toRateNow, score)) showToast('The TV could not keep the rating (storage full?)', 'error');
+				else { sendRatings(); if (score !== null) showToast(`${toRateNow.title} · ${score}/10`); }
+				setToRateNow(null);
+			}} />}
+			{screen === 'media' && <Media state={media} openRequest={mediaRequest} forYou={config.aiRow} active={!controls && !watching && !toRateNow} onPlay={startPlay} onClose={() => { setMediaRequest(null); leaveMedia(); }} onToast={showToast} />}
+			{screen === 'settings' && <Settings tabs={tabs} wallpaper={wallpaper} options={options} active onToggle={onToggle} onReorder={onReorder} onOption={onOption} onChoose={onChoose} onText={onText} key={settingsAt.seq} startPage={settingsAt.page} onClose={leaveSettings} />}
 			{controls && <ControlCenter
 				darkMode={config.darkMode}
 				clockFormat={config.clockFormat}

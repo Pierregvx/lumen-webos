@@ -25,8 +25,9 @@ const SETTINGS: Record<string, {category: string; values?: string[]}> = {
 	eyeComfortMode: {category: 'picture', values: ['on', 'off']}
 };
 
-/** Files under HOMEHOOK that Lumen may write or read. */
-const FILES = ['lumen-config.json', 'recent', 'immich.json', 'backlight-schedule'] as const;
+/** Files under HOMEHOOK that Lumen may write or read. resume.json is the Resume row as Lumen Native draws it (hooks/useMedia.ts), and
+ *  livetv-row.json its Live TV row's IPTV channels (hooks/useLiveTv.ts). lumen-config.json is shared with it too (lib/backup.ts). */
+const FILES = ['lumen-config.json', 'recent', 'immich.json', 'backlight-schedule', 'recos-server.json', 'resume.json', 'livetv-row.json'] as const;
 export type HomehookFile = typeof FILES[number];
 const LOG = `${HOMEHOOK}/lumen.log`;
 const LOG_MAX_BYTES = 64 * 1024;
@@ -201,19 +202,19 @@ export function startScreensaver (): Promise<void> {
 	return run(luna('luna://com.webos.service.tvpower/power/turnOnScreenSaver', {})).then(() => undefined);
 }
 
-/** Tells watch.sh the video wallpaper is on, so LG's screensaver is ended while Lumen is in front. */
-export function setVideoFlag (on: boolean): Promise<void> {
-	return run(on ? `mkdir -p ${HOMEHOOK} && touch ${HOMEHOOK}/video-wallpaper` : `rm -f ${HOMEHOOK}/video-wallpaper`).then(() => undefined);
+export interface HomehookFlags {
+	/** the video wallpaper is on: LG's screensaver is ended while Lumen is in front */
+	video: boolean;
+	/** LG's screensaver is replaced with Lumen's ambient screen (your photos) */
+	ambient: boolean;
 }
 
-/** Tells watch.sh to replace LG's screensaver with Lumen's ambient screen (your photos). */
-export function setAmbientFlag (on: boolean): Promise<void> {
-	return run(on ? `mkdir -p ${HOMEHOOK} && touch ${HOMEHOOK}/ambient-screensaver` : `rm -f ${HOMEHOOK}/ambient-screensaver`).then(() => undefined);
-}
-
-/** Removes the flag that told watch.sh to end LG's screensaver at once (Settings > Screensaver > Off, since removed: turning it off belongs to the service menu). */
-export function clearSaverOffFlag (): Promise<void> {
-	return run(`rm -f ${HOMEHOOK}/no-screensaver`).then(() => undefined);
+/** Sets watch.sh's flag files in one call. It also removes the flag that told watch.sh to end LG's screensaver at once (Settings >
+ *  Screensaver > Off, since removed: turning it off belongs to the service menu), which an older Lumen may have left. */
+export function setHomehookFlags (f: HomehookFlags): Promise<void> {
+	const flag = (on: boolean, name: string) => (on ? `touch ${HOMEHOOK}/${name}` : `rm -f ${HOMEHOOK}/${name}`);
+	return run(`mkdir -p ${HOMEHOOK} && ${flag(f.video, 'video-wallpaper')} && ${flag(f.ambient, 'ambient-screensaver')} && rm -f ${HOMEHOOK}/no-screensaver`)
+		.then(() => undefined);
 }
 
 /** While the ambient screen is up, watch.sh only ends LG's screensaver (which starts again after its timer, as nothing is pressed) instead of
@@ -303,12 +304,12 @@ export function writeLogos (appDir: string, logos: {name: string; b64: string}[]
 
 /** The TV-side scripts shipped in the app's tv/ folder (vite.config.ts TV_SCRIPTS) and installed under HOMEHOOK; 60-homehook goes in the
  *  Homebrew Channel's boot folder, and hosts-extra is copied only when the TV has none (it is yours to edit). */
-const TV_SCRIPTS = ['watch.sh', 'stadia.sh', 'resume.sh', 'home-setup.sh', 'privacy.sh', 'gear.sh'] as const;
+const TV_SCRIPTS = ['watch.sh', 'stadia.sh', 'resume.sh', 'home-setup.sh', 'home-switch.sh', 'privacy.sh', 'gear.sh'] as const;
 const BOOT_DIR = '/var/lib/webosbrew/init.d';
 const BOOT_HOOK = `${BOOT_DIR}/60-homehook`;
 
-/** Lumen builds the TV scripts may point Home and power-on at (tools/tv/home-setup.sh ME). */
-const LUMEN_IDS = ['com.samrenfrew.lumen', 'com.samrenfrew.lumen.dev'];
+/** Lumen builds the TV scripts may point Home and power-on at (tools/tv/home-setup.sh ME), Lumen Native among them. */
+const LUMEN_IDS = ['com.samrenfrew.lumen', 'com.samrenfrew.lumen.dev', 'com.samrenfrew.lumen.native'];
 
 /** One read of everything Settings shows about the TV scripts, as key=value lines (parsed by lib/tvsetup.ts): `scripts` (ok, old, missing
  *  or unshipped), then home-setup.sh's and privacy.sh's own `state` lines when they are installed. */

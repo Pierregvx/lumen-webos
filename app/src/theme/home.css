@@ -74,6 +74,8 @@
 /* ---------- the rows: the glass bar, then the app grid and the Live TV row under it ---------- */
 
 /* the glass bar sits low, so the first grid row's tops peek in under it; Down slides the stack up by --lower-shift (Home.tsx) with transform only */
+/* --lower-shift changes at each Up and Down; inherited, it would change every tile's and the glass bar's style and they would all repaint
+   (about 400 ms of GPU raster per press, docs/research/frame-rate.md). Registered as not inherited, only .rows sees it. Chrome 85 and later. */
 @property --lower-shift { syntax: '<length>'; inherits: false; initial-value: 300px; }
 .rows {
 	position: absolute; left: var(--layout-rows-edge); right: var(--layout-rows-edge); top: var(--layout-rows-top);
@@ -111,10 +113,13 @@ html.wp-video .rows { will-change: transform; }
 /* the grid rows line up with the bar's columns (left-aligned) instead of floating in the middle */
 .rows > .row:not(:first-child) .row__track--centered { justify-content: flex-start; margin: 0; padding-left: calc((1920px - 2 * var(--layout-rows-edge) - var(--first-w, 1670px)) / 2); }
 .row__empty { font-size: 18px; font-weight: 400; color: var(--ink-3); }
-/* the Live TV row reaches far enough down to show the focused channel's now/next block, and runs off both screen edges as tvOS rows do */
-.row--live .row__viewport {
+/* the Live TV and Resume rows reach far enough down to show the focused tile's block under it, and run off both screen edges as tvOS rows do */
+.row--live .row__viewport, .row--resume .row__viewport {
 	padding: 40px var(--layout-rows-edge) 250px; margin: -40px calc(-1 * var(--layout-rows-edge)) -250px;
 }
+/* that -250px collapses with the next row's -132px top margin and wins, which pulled the Live TV row 118px up under the Resume row's focused
+   block (its title and episode over the Guide tile); the row under Resume gets those 118px back */
+.rows > .row--resume + .row::before { content: ''; display: block; height: 118px; }
 
 /* ---------- the glass bar (glass-bar): 40px of glass round the first row's tiles, its corners concentric with theirs ---------- */
 
@@ -174,7 +179,7 @@ html:not(.wp-video) .videocap:not(.videocap--pic), html.wp-video .videocap--pic 
 .screen--lower .videocap--pic { opacity: 0; }
 .videocap--pic .videocap__place { font-size: 18px; line-height: 23px; font-weight: 500; }
 /* the credit is the type scale's one exception: below its smallest step, so it never competes with the title */
-.videocap--pic .videocap__text { margin: 0 0 3px; font-size: 15px; line-height: 20px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.videocap--pic .videocap__text { margin: 0 0 3px; font-size: var(--text-small); line-height: 20px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
 /* ---------- edit mode: a lifted app rises and wobbles while it is moved, as on tvOS (transform only) ---------- */
 

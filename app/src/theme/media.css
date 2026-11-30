@@ -1,0 +1,167 @@
+/* Films & séries (docs/plans/films-series.md): the Resume row on the home screen (components/ResumeTile.tsx), built like a Live TV tile. */
+
+.tile--resume { position: relative; }
+.tile--resume .tile__box { background: var(--chan-sweep) var(--chan-bg); overflow: hidden; }
+.resume__image { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+/* no picture: the title on the tile, as a channel without a logo shows its name */
+.resume__name {
+	position: absolute; left: 8%; right: 8%; top: 50%; transform: translateY(-50%); overflow: hidden;
+	display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+	text-align: center; font-size: 30px; font-weight: 700; line-height: 1.1; letter-spacing: -0.015em; color: #fff;
+}
+.resume__badge {
+	position: absolute; right: 14px; top: 14px; z-index: 2; padding: 4px 12px; border-radius: var(--radius-capsule);
+	background: var(--media-badge); color: #fff; font-size: var(--text-small); font-weight: 700;
+}
+
+/* ---------- the Films & series screen (screens/Media.tsx) ---------- */
+/* the focused title's picture fills the screen behind a shade; a new one fades in over the last (opacity only) */
+.screen.screen--media { z-index: 10; isolation: isolate; padding: 0; overflow: hidden; background: var(--chan-bg); color: #fff; }
+.media__hero { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.media__hero--in { animation: media-fade var(--dur-media-hero) ease-out both; }
+@keyframes media-fade { from { opacity: 0; } to { opacity: 1; } }
+.media__shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: var(--media-shade); }
+
+.media__tabs { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); display: flex; flex-direction: row; padding: 6px; border-radius: 40px; background: var(--glass-row-switch); }
+.media-tab { padding: 12px 30px; border-radius: 34px; font-size: 26px; font-weight: 500; opacity: 0.75; white-space: nowrap; }
+.media-tab--name { font-weight: 600; opacity: 1; }
+.media-tab--on { background: rgba(255, 255, 255, 0.22); font-weight: 600; opacity: 1; }
+.media-tab--focused { background: var(--media-focus-fill); color: var(--media-focus-ink); transform: scale(var(--lift-pill)); transition: transform var(--dur-focus) ease-out; }
+
+.media__info { position: absolute; left: var(--layout-rows-edge); top: 150px; width: 820px; text-shadow: var(--chan-info-shadow); }
+/* a platform's logo above the title in focus: one height, its width from its shape */
+.media__logo { display: block; height: 56px; max-width: 360px; margin-bottom: 18px; object-fit: contain; object-position: left center; }
+.media__title { margin: 0; font-size: 80px; font-weight: 700; line-height: 1.02; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the title's lettering in place of its name: one height whatever its shape, so the facts under it do not move when it loads; it fades
+   in once loaded (opacity only), and the overview is two lines then (Media.tsx) */
+.media__title--logo { height: 120px; }
+.media__wordmark { display: block; height: 100%; width: auto; max-width: 640px; object-fit: contain; object-position: left bottom; opacity: 0; transition: opacity var(--dur-media-hero) ease-out; }
+.media__wordmark--in { opacity: 1; }
+.media__meta { margin-top: 14px; font-size: 26px; font-weight: 500; opacity: 0.85; }
+/* its picture and sound, under the facts: « 4K · Dolby Vision · Atmos · VF » */
+.media__tech { margin-top: 6px; font-size: 24px; font-weight: 600; opacity: 0.8; }
+.media__overview {
+	margin: 16px 0 0; font-size: var(--text-body); line-height: 1.4; opacity: 0.85;
+	display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.media__buttons { display: flex; flex-direction: row; gap: 20px; width: calc(100vw - 2 * var(--layout-rows-edge) + 40px); box-sizing: border-box; padding: 14px 20px 34px; margin: 14px -20px -20px; overflow: hidden; }
+.media-btn { flex: none; white-space: nowrap; padding: 14px 34px; border-radius: var(--radius-capsule); font-size: 26px; font-weight: 600; background: rgba(255, 255, 255, 0.18); text-shadow: none; transition: transform var(--dur-focus) ease-out; }
+.media-btn--primary { background: rgba(255, 255, 255, 0.9); color: var(--media-focus-ink); }
+.media-btn--focused { background: var(--media-focus-fill); color: var(--media-focus-ink); transform: scale(var(--lift-pill)); box-shadow: 0 14px 30px rgba(0, 0, 0, 0.3); }
+
+.media__empty { position: absolute; left: 0; right: 0; top: 640px; text-align: center; font-size: 28px; opacity: 0.8; }
+/* under « … is not answering »: OK reads the tab again */
+.media__retry { margin-top: 14px; font-size: 24px; opacity: 0.85; }
+
+/* rows of posters: the focused row sits at the top of this area, the next one shows under it */
+.media__rows { position: absolute; left: 0; right: 0; top: 600px; bottom: 0; overflow: hidden; }
+.media__track { position: absolute; left: 0; right: 0; top: 0; transition: transform var(--dur-scroll) var(--ease-out); }
+.media__row { position: absolute; left: 0; right: 0; height: 420px; }
+.media__label { margin: 0 0 0 var(--layout-rows-edge); font-size: 26px; font-weight: 600; opacity: 0.9; }
+.media__strip { display: flex; flex-direction: row; gap: 28px; padding: 22px var(--layout-rows-edge) 0; transition: transform var(--dur-scroll) var(--ease-out); }
+
+.poster { position: relative; flex: none; width: 200px; height: 300px; border-radius: 18px; overflow: hidden; background: var(--chan-sweep) var(--chan-bg); transition: transform var(--dur-focus) ease-out; }
+.poster--focused { transform: scale(1.08); box-shadow: 0 0 0 4px #fff, 0 18px 36px rgba(0, 0, 0, 0.45); z-index: 2; }
+.poster__image { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+/* only drawn when the title has no picture at all, so it sits in the middle of the poster, as on the Resume tile: at its foot it looked
+   like an empty card with something stuck under it */
+.poster__name {
+	position: absolute; left: 12px; right: 12px; top: 50%; transform: translateY(-50%); overflow: hidden;
+	display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+	text-align: center; font-size: 22px; font-weight: 700; line-height: 1.2;
+}
+/* a platform: its white logo whole, in the middle of the poster; its width is set from its shape when it loads (Poster.tsx, sized) */
+.poster--logo .poster__image { left: 0; top: 0; right: 0; bottom: 0; width: 72%; height: auto; margin: auto; }
+.poster__badge { position: absolute; right: 10px; top: 10px; padding: 3px 10px; border-radius: var(--radius-capsule); background: var(--media-badge); font-size: var(--text-small); font-weight: 700; }
+.poster__badge--available { background: var(--media-badge-ok); }
+.poster__badge--downloading { background: var(--media-badge-dl); }
+/* a request the administrator declined: said plainly, in the warning colour */
+.poster__badge--declined, .resume__badge--declined { background: var(--media-badge-no); }
+/* on the NAS's fast disk: a banner across the poster's foot; a title in progress has its bar above it */
+.poster__quiet { position: absolute; left: 0; right: 0; bottom: 0; padding: 7px 8px 8px; background: var(--media-quiet); font-size: var(--text-small); font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.poster__quiet--busy { background: var(--media-quiet-busy); }
+.poster__bar { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.3); overflow: hidden; }
+.poster__quiet ~ .poster__bar { bottom: 44px; }
+.poster__bar span { display: block; height: 100%; background: #fff; transform-origin: left; }
+.resume__quiet { position: absolute; left: 0; right: 0; top: 0; padding: 6px 12px; background: var(--media-quiet); font-size: var(--text-small); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.resume__quiet--busy { background: var(--media-quiet-busy); }
+
+/* Search: one field under the tabs; the focused result's text sits under it */
+.media-field {
+	position: absolute; left: var(--layout-rows-edge); top: 140px; width: 1100px; height: 76px; box-sizing: border-box; padding: 0 34px;
+	display: flex; align-items: center; border-radius: 38px; background: var(--glass-row-switch); transition: transform var(--dur-focus) ease-out;
+}
+.media-field--focused { background: var(--media-focus-fill); transform: scale(1.02); }
+.media-field__input { width: 100%; border: 0; outline: 0; background: transparent; color: #fff; font: inherit; font-size: 30px; }
+.media-field--focused .media-field__input { color: var(--media-focus-ink); }
+.screen--media-search .media__info { top: 250px; }
+.screen--media-search .media__title { font-size: 56px; }
+.screen--media-search .media__title--logo { height: 84px; }
+.screen--media-search .media__overview { -webkit-line-clamp: 2; }
+
+/* requesting a series: which seasons, over a dark veil, in Settings' row style */
+.media-ask { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.6); }
+.media-ask__box { width: 760px; max-height: 900px; overflow: hidden; padding: 40px; border-radius: var(--radius-card); background: var(--chan-bg); }
+.media-ask__title { margin: 0 0 24px; font-size: 40px; font-weight: 700; }
+.media-ask__row {
+	display: flex; flex-direction: row; justify-content: space-between; align-items: center; height: 68px; margin-bottom: 12px; padding: 0 30px;
+	border-radius: 34px; background: var(--glass-row-switch); font-size: 26px; font-weight: 500; transition: transform var(--dur-focus) ease-out;
+}
+.media-ask__row--focused { background: var(--media-focus-fill); color: var(--media-focus-ink); transform: scale(1.02); }
+.media-ask__tick { font-weight: 700; }
+/* the request panel's pictures (QualityPanel): what each can expect, quieter; one not found for now is fainter still */
+.media-ask__facts { font-size: 22px; font-weight: 500; opacity: 0.75; }
+.media-ask__facts--none { opacity: 0.5; }
+.media-ask__row--off { opacity: 0.6; }
+/* the rows under the title: a long list of seasons scrolls here (RequestPanel), the focused row kept in view; the padding leaves room for its lift */
+.media-ask__list { max-height: 700px; overflow: hidden; padding: 6px 14px; margin: -6px -14px; }
+
+/* Discover's AI picks: why this title, under its details; and how the picking is going */
+.media__why { margin-top: 12px; font-size: 24px; font-weight: 600; color: var(--media-why); }
+.media__note { position: absolute; right: var(--layout-rows-edge); top: 56px; font-size: 22px; opacity: 0.8; }
+
+/* a rating for what was just finished: 1 to 10, in the request panel's box */
+.media-rate__ask { margin: 0 0 6px; font-size: 22px; opacity: 0.75; }
+.media-rate__scale { display: flex; flex-direction: row; gap: 10px; margin-top: 8px; }
+.media-rate__n {
+	flex: 1; height: 60px; display: flex; align-items: center; justify-content: center; border-radius: 30px;
+	background: var(--glass-row-switch); font-size: 26px; font-weight: 600; transition: transform var(--dur-focus) ease-out;
+}
+.media-rate__n--focused { background: var(--media-focus-fill); color: var(--media-focus-ink); transform: scale(1.12); }
+.media-rate__hint { margin: 22px 0 0; font-size: 20px; opacity: 0.7; }
+
+/* the home screen on the Resume row: the focused title's picture over the wallpaper, shaded like the Films & series screen (opacity fade only) */
+.home__backdrop { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; animation: media-fade var(--dur-media-hero) ease-out both; }
+.home__backdrop img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.home__backdrop::after { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: var(--media-shade); }
+
+/* ---------- what a plugin's catalog brings (plugins/api.ts; docs/plans/plugins.md) ---------- */
+/* the score already given: « ★ 8 » in a poster's bottom right corner, and « ★ Already rated : 8 / 10 » under the facts */
+.poster__mine { position: absolute; right: 10px; bottom: 10px; padding: 3px 10px; border-radius: var(--radius-capsule); background: var(--media-mine-bg); color: var(--media-mine); font-size: var(--text-small); font-weight: 700; }
+.poster__quiet ~ .poster__mine { bottom: 44px; }
+/* what is here in 4K: said in the top left corner, on a plain dark ground (no blur), readable from the sofa */
+.poster__quality { position: absolute; left: 10px; top: 10px; padding: 3px 10px; border-radius: var(--radius-capsule); background: var(--media-mine-bg); font-size: var(--text-small); font-weight: 700; }
+/* a title not out yet: its date in the bottom left corner */
+.poster__date { position: absolute; left: 10px; bottom: 10px; padding: 3px 10px; border-radius: var(--radius-capsule); background: var(--media-mine-bg); font-size: var(--text-small); font-weight: 700; }
+/* a tile (a genre): its picture under a tint, its name at its foot */
+.poster--tile::after { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: var(--media-tile-tint); }
+.poster__tile { position: absolute; left: 12px; right: 12px; bottom: 16px; z-index: 1; font-size: 26px; font-weight: 700; line-height: 1.1; }
+.media__mine { margin-top: 10px; font-size: 24px; font-weight: 600; color: var(--media-mine); }
+/* chips under the facts (a series' seasons): ok, busy, asked, none */
+.media__chips { display: flex; flex-direction: row; flex-wrap: wrap; gap: 10px; margin-top: 14px; max-height: 90px; overflow: hidden; }
+.media-chip { padding: 5px 14px; border-radius: var(--radius-capsule); background: var(--media-chip); font-size: var(--text-small); font-weight: 600; white-space: nowrap; }
+.media-chip--ok { background: var(--media-chip-ok); }
+.media-chip--busy { background: var(--media-chip-busy); }
+.media-chip--asked { background: var(--media-chip-asked); }
+.media__overview--short { -webkit-line-clamp: 2; }
+/* the facts, the reason, the chips, the summary and the buttons share 150px to 600px: when the reason is there too, the chips keep one line */
+.media__why ~ .media__chips { max-height: 45px; }
+.media__why { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* a plugin's form (components/FormPanel.tsx) and short list (ChoicePanel.tsx), in the request panel's box */
+.media-ask__note { margin-bottom: 18px; }
+.media-form__hint { font-style: normal; font-size: 20px; opacity: 0.65; margin-left: 10px; }
+.media-form__field { width: 100%; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; font-size: 24px; }
+.media-form__notes { margin-top: 18px; }
+.media-form__note { margin: 6px 0 0; font-size: 20px; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media-form__note--ok { color: var(--media-chip-ok); opacity: 1; }
+.media-form__note--busy { color: var(--media-mine); opacity: 1; }

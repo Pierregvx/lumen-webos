@@ -54,12 +54,59 @@
 	--rain-pill: rgba(124, 196, 255, 0.6);
 	--rain-pill-wet: #7cc4ff;
 	--danger: #e0564f;
+	/* the messages at the foot of the screen: opaque and dark in both looks, so they read over any wallpaper */
+	--toast-bg: rgba(20, 21, 27, 0.96);
+	--toast-ink: #fff;
+	--toast-error: #ff9a94;
 	--warn: rgb(255, 92, 82);
 	--star: #ffd60a;
 	/* a channel with no brand colour of its own; lib/livetv.ts channelColor lays the same sweep over a brand colour */
 	--chan-sweep: linear-gradient(160deg, rgba(255, 255, 255, 0.1) 0%, rgba(0, 0, 0, 0.28) 100%);
 	--chan-bg: #22263a;
 	--chan-info-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+	/* Films & séries (theme/media.css): a title's status badge (requested, downloading, available) */
+	--media-badge: rgba(99, 102, 241, 0.92);
+	--media-badge-ok: rgba(22, 163, 74, 0.92);
+	--media-badge-dl: rgba(217, 119, 6, 0.92);
+	--media-badge-no: rgba(185, 28, 28, 0.92);
+	/* a title on the NAS's fast disk (lib/prepared.ts): the banner, and its colour while the copy is still on its way */
+	--media-quiet: rgba(13, 148, 136, 0.94);
+	--media-quiet-busy: rgba(71, 85, 105, 0.94);
+	/* the player's bar shade and jump pill */
+	--player-shade: linear-gradient(0deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.55) 60%, rgba(0, 0, 0, 0) 100%);
+	--player-pill: rgba(0, 0, 0, 0.6);
+	--player-card: rgba(20, 26, 40, 0.92);
+	--player-card-width: 560px;
+	/* the player is always over a darkened picture, so its track and focused button keep the dark look's colours in the light look too
+	   (themes.css leaves these alone) */
+	--player-meter: rgba(255, 255, 255, 0.3);
+	--player-meter-fill: #fff;
+	--player-focus-fill: #fff;
+	--player-focus-ink: #111;
+	/* Films & series is always dark, so its focus keeps the dark look's colours in the light look too (the focus-fill of themes.css is dark there) */
+	--media-focus-fill: #fff;
+	--media-focus-ink: #111;
+	/* the smallest text and the running text, for a screen read from 3 m (1080p): nothing under 20px */
+	--text-small: 20px;
+	--text-body: 24px;
+	/* the player's subtitles: an outline, so white text reads on any picture */
+	--player-subs-shadow: 0 0 4px #000, 0 0 4px #000, 0 2px 6px rgba(0, 0, 0, 0.8);
+	/* the player's episode list: the veil over the picture (darkest at the bottom, where the cards are), and the episode playing's label.
+	   White is the focus here, so the episode playing is marked by its label's colour, never by a white ring */
+	--player-eps-veil: linear-gradient(0deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.8) 55%, rgba(0, 0, 0, 0.45) 100%);
+	--player-eps-now: #ffd27a;
+	/* Discover's AI picks: the line saying why */
+	--media-why: #ffd27a;
+	/* what a plugin's catalog brings (screens/Media.tsx): the score already given, a tile's tint, chips by tone */
+	--media-mine: #ffd27a;
+	--media-mine-bg: rgba(5, 7, 15, 0.78);
+	--media-tile-tint: linear-gradient(0deg, rgba(5, 7, 15, 0.85) 0%, rgba(5, 7, 15, 0.25) 70%);
+	--media-chip: rgba(255, 255, 255, 0.16);
+	--media-chip-ok: rgba(22, 163, 74, 0.7);
+	--media-chip-busy: rgba(217, 119, 6, 0.7);
+	--media-chip-asked: rgba(99, 102, 241, 0.7);
+	/* the Films & series screen: the shade over the focused title's picture, darker at the left (the text) and at the bottom (the rows) */
+	--media-shade: linear-gradient(90deg, rgba(5, 7, 15, 0.92) 0%, rgba(5, 7, 15, 0.55) 45%, rgba(5, 7, 15, 0.1) 75%), linear-gradient(0deg, rgba(5, 7, 15, 0.95) 0%, rgba(5, 7, 15, 0.6) 42%, rgba(5, 7, 15, 0) 62%);
 	/* a meter: how far through its programme a channel is */
 	--meter: rgba(255, 255, 255, 0.3);
 	--meter-fill: #fff;
@@ -139,11 +186,14 @@
 	/* ---------- shapes: anything with a set height is a capsule; an outer shape's radius is the inner radius plus the gap ---------- */
 	--radius-capsule: 999px;
 	--radius-card: 30px;
+	--radius-thumb: 14px;
 
 	/* ---------- motion: animate only transform and opacity ---------- */
 	--ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 	--dur-focus: 160ms;
 	--dur-scroll: 260ms;
+	/* the Films & series screen: a title's large picture fading in */
+	--dur-media-hero: 300ms;
 	--dur-fade: 220ms;
 	--dur-slide: 320ms;
 	/* content fading in over shapes already drawn (Lumen Guide's rows) */
