@@ -15,6 +15,7 @@ mod gfx;
 mod guide;
 mod home;
 mod home_assistant;
+mod i18n;
 mod lab;
 mod live;
 mod livetv;
@@ -46,6 +47,7 @@ use draw::{decoded, Decoded, Draw};
 use ffi::*;
 use gfx::{DESIGN_H, DESIGN_W};
 use home::{Action, Home, Key, Shown};
+use i18n::{t, ts};
 use look::Look;
 use serde_json::{json, Value};
 use settings::{ClockFormat, Settings};
@@ -63,6 +65,8 @@ const LAUNCH: &str = "luna://com.webos.applicationManager/launch";
 const LAUNCH_POINTS: &str = "luna://com.webos.applicationManager/listLaunchPoints";
 const REGISTER: &str = "luna://com.webos.applicationManager/registerApp";
 const PREFERENCES: &str = "luna://com.webos.service.systemservice/getPreferences";
+// the TV's menu language, kept so the next start is drawn in it before the TV answers
+const TV_LOCALE_FILE: &str = "tv-locale.txt";
 const SETTINGS_FILE: &str = "lumen-config.json";
 const LAUNCH_POINTS_FILE: &str = "launch-points.json";
 const LOOK_FILE: &str = "look";
@@ -122,6 +126,7 @@ pub struct App {
     launch_points: Value,
     icons_asked_for: HashSet<String>,
     tv_clock_is_24_hour: bool,
+    tv_locale: String,
     fixed_clock: Option<(String, String)>,
     fetching_wallpaper: bool,
     fetch_wallpapers: bool,
@@ -139,6 +144,15 @@ pub struct App {
     began: Instant,
     boot: Vec<String>,
     boot_written: bool,
+}
+
+/// The TV's menu language as last read ("fr-FR"). Off the TV, LUMEN_LANG stands in for it, so host shots can be taken in French.
+fn kept_tv_locale() -> String {
+    #[cfg(not(feature = "webos"))]
+    if let Ok(lang) = std::env::var("LUMEN_LANG") {
+        return lang;
+    }
+    store::read(TV_LOCALE_FILE).map(|l| l.trim().to_string()).unwrap_or_default()
 }
 
 fn ticks() -> u32 {
@@ -241,6 +255,7 @@ impl App {
                 self.shared.read = self.saved.clone();
             }
         }
+        self.apply_language();
         self.home.weather = weather::kept(&self.settings.weather_city);
         self.launch_points = store::read(LAUNCH_POINTS_FILE).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null);
         if self.settings.new_wallpaper_on_launch {
@@ -385,6 +400,25 @@ impl App {
         (60 - now.second.min(59)) * 1000 + 50
     }
 
+    fn tv_locale_arrived(&mut self, locale: String) {
+        if locale != self.tv_locale {
+            store::write(TV_LOCALE_FILE, locale.as_bytes());
+            self.tv_locale = locale;
+            self.apply_language();
+        }
+    }
+
+    /// French or English, from the shared `language` setting and the TV's menu language. A change redraws every label.
+    fn apply_language(&mut self) {
+        if i18n::choose(&self.settings.language, &self.tv_locale) {
+            note!("language: {}", if i18n::french() { "fr" } else { "en" });
+            self.show_apps();
+            self.show_live();
+            self.tick_clock();
+            self.redraw = true;
+        }
+    }
+
     fn copy_settings(&self) {
         root::copy_shared_file(SETTINGS_FILE, store::dir(), |copied| match copied {
             Ok(_) => post(|app| app.settings_copied()),
@@ -416,6 +450,11 @@ impl App {
                     app.tv_clock_is_24_hour = twenty_four_hour;
                     app.tick_clock();
                 });
+            }
+        });
+        bus::call(PREFERENCES, json!({"keys": ["localeInfo"]}), 4000, |reply| {
+            if let Some(locale) = reply.ok().and_then(|p| p["localeInfo"]["locales"]["UI"].as_str().map(String::from)).filter(|l| !l.is_empty()) {
+                post(move |app| app.tv_locale_arrived(locale));
             }
         });
         self.fetch_a_wallpaper_if_wanted();
@@ -489,6 +528,7 @@ impl App {
         }
         let city_changed = copied.weather_city != self.settings.weather_city;
         self.settings = copied;
+        self.apply_language();
         if city_changed {
             self.home.weather = weather::kept(&self.settings.weather_city);
         }
@@ -568,7 +608,7 @@ impl App {
             Action::Top("settings") => self.open_settings(),
             Action::Top(which) => {
                 note!("top: {}", which);
-                self.home.toast(&format!("{} is not built yet", home::TOP_ITEMS.iter().find(|t| t.0 == which).map_or(which, |t| t.1)), false, ticks());
+                self.home.toast(&ts("%s is not built yet", t(home::TOP_ITEMS.iter().find(|item| item.0 == which).map_or(which, |item| item.1))), false, ticks());
             }
             Action::Move(id, by) => {
                 let in_folder: Vec<String> = self.settings.folders.iter().flat_map(|f| f.app_ids.clone()).collect();
@@ -609,7 +649,7 @@ impl App {
                     post(move |app| {
                         match gone {
                             Ok(true) => {
-                                app.home.toast("Uninstalled", false, ticks());
+                                app.home.toast(t("Uninstalled"), false, ticks());
                                 app.edit_settings(|c| {
                                     let ids: Vec<Value> = c.get("appIds").and_then(Value::as_array).cloned().unwrap_or_default().into_iter().filter(|x| x.as_str() != Some(&id)).collect();
                                     c.insert("appIds".into(), Value::Array(ids));
@@ -617,7 +657,7 @@ impl App {
                                 });
                                 app.refresh_launch_points();
                             }
-                            _ => app.home.toast("The TV kept the app", true, ticks()),
+                            _ => app.home.toast(t("The TV kept the app"), true, ticks()),
                         }
                         app.redraw = true;
                     })
@@ -650,14 +690,14 @@ impl App {
         root::copy_shared_file(SETTINGS_FILE, store::dir(), |copied| {
             post(move |app| {
                 if copied.is_err() {
-                    return app.home.toast("No settings backup found on the TV", true, ticks());
+                    return app.home.toast(t("No settings backup found on the TV"), true, ticks());
                 }
                 app.settings_copied();
                 let config = if app.saved.get("config").is_some_and(Value::is_object) { app.saved["config"].clone() } else { app.saved.clone() };
                 if let Some(screen) = app.screen.as_mut() {
                     screen.set_config(config);
                 }
-                app.home.toast("Settings restored from the TV", false, ticks());
+                app.home.toast(t("Settings restored from the TV"), false, ticks());
                 app.redraw = true;
             })
         });
@@ -747,17 +787,17 @@ impl App {
         let picks: Vec<String> = listed.lines().filter_map(|line| line.split('\t').next()).filter(|id| !id.is_empty()).map(|id| format!("cloud:{id}")).collect();
         let shown = store::read(wallpaper::SHOWN_PICK);
         let chance = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64 / 1000);
-        let Some(pick) = wallpaper::another(&picks, shown.as_deref().map(str::trim), chance) else { return self.home.toast("No wallpapers listed in this build", true, ticks()) };
+        let Some(pick) = wallpaper::another(&picks, shown.as_deref().map(str::trim), chance) else { return self.home.toast(t("No wallpapers listed in this build"), true, ticks()) };
         let Some(url) = wallpaper::url_of(&listed, &pick) else { return };
         self.fetching_wallpaper = true;
-        self.home.toast("Fetching a wallpaper", false, ticks());
+        self.home.toast(t("Fetching a wallpaper"), false, ticks());
         wallpaper::fetch(pick.clone(), url, false, move |fetched| {
             note!("lab wallpaper {}: {}", pick, fetched.as_ref().map_or_else(|why| why.as_str(), |_| "fetched"));
             post(move |app| {
                 app.fetching_wallpaper = false;
                 match fetched {
                     Ok(_) => app.show_wallpaper(),
-                    Err(_) => app.home.toast("Could not fetch a wallpaper", true, ticks()),
+                    Err(_) => app.home.toast(t("Could not fetch a wallpaper"), true, ticks()),
                 }
             });
         });
@@ -799,7 +839,7 @@ impl App {
                         self.redraw = true;
                     }
                     "settings" => self.open("com.palm.app.settings".to_string()),
-                    other => self.home.toast(&format!("{other} is not built yet"), false, ticks()),
+                    other => self.home.toast(&ts("%s is not built yet", other), false, ticks()),
                 }
             }
             control_center::Outcome::Setting(name, value) => {
@@ -820,7 +860,7 @@ impl App {
         bus::call(LAUNCH, json!({"id": id}), 6000, move |reply| {
             if let Err(why) = reply {
                 note!("open {}: {}", id, why);
-                post(|app| app.home.toast("The app did not open", true, ticks()));
+                post(|app| app.home.toast(t("The app did not open"), true, ticks()));
             }
         });
     }
@@ -1496,6 +1536,7 @@ fn run() -> i32 {
         launch_points: Value::Null,
         icons_asked_for: HashSet::new(),
         tv_clock_is_24_hour: true,
+        tv_locale: kept_tv_locale(),
         fixed_clock: std::env::var("LUMEN_CLOCK").ok().and_then(|clock| clock.split_once('|').map(|(time, date)| (time.to_string(), date.to_string()))),
         fetching_wallpaper: false,
         fetch_wallpapers: !taking_a_shot,
@@ -1515,6 +1556,7 @@ fn run() -> i32 {
         boot_written: false,
     };
     app.mark("programs");
+    app.apply_language();
     if alone {
         app.start_alone();
     } else if let Some(side) = side {

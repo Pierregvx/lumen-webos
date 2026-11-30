@@ -48,6 +48,13 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] Lumen Native in French (2026-11-30, branch `native/french`) **(verify)**: every label, description, choice, toast, the date
+      ("mardi 24 novembre") and the weather are in French when the TV's menu language is French, or when the shared `language`
+      setting is `fr`; English otherwise, as in the web Lumen (`auto` follows the TV). The TV's language is read with
+      `getPreferences {"keys":["localeInfo"]}` (`localeInfo.locales.UI`), kept in the store (`tv-locale.txt`) so the next start opens in
+      it. Seen on the NAS only (`cargo test`, host shots with `LUMEN_LANG=fr-FR`); the LG font on the TV has every accent. Check on the
+      TV: Home, Control Center, Settings and the Guide read in French at the first start; log line `language: fr`; long labels fit.
+      The texts are in `native/lumen/src/i18n.rs`, made by `tools/gen_native_i18n.py` from the web's table.
 - [ ] Switching between the web Lumen and Lumen Native (2026-11-30, branch `native/scripts-switch`) **(verify)**:
       `sh /var/lib/homehook/home-switch.sh native` then `web` (`docs/home-and-power-on.md`). Tested against fake folders only
       (`tools/tv/switch_test.sh`, `tools/tv/remote_test.py`). Check on the TV: after `native`, Home, Exit and Back open Lumen Native (the

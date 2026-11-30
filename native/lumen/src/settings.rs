@@ -44,6 +44,7 @@ pub struct Settings {
     pub guide_preview: bool,
     pub preview_sound: bool,
     pub home_inputs: bool,
+    pub language: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -101,6 +102,7 @@ impl Settings {
             guide_preview: false,
             preview_sound: false,
             home_inputs: true,
+            language: "auto".into(),
         }
     }
 
@@ -173,6 +175,7 @@ impl Settings {
             guide_preview: saved["guidePreview"].as_bool() == Some(true),
             preview_sound: saved["guideSound"].as_bool() == Some(true),
             home_inputs: saved["homeInputs"].as_bool() != Some(false),
+            language: saved["language"].as_str().filter(|l| !l.is_empty()).unwrap_or("auto").to_string(),
             idle_seconds: saved["idleSeconds"].as_u64().filter(|s| [0, 30, 60, 120, 300].contains(s)).map_or(defaults.idle_seconds, |s| s as u32),
             dock_hide_seconds: saved["dockHideSeconds"].as_u64().filter(|s| [0, 10, 30, 60].contains(s)).map_or(defaults.dock_hide_seconds, |s| s as u32),
         })

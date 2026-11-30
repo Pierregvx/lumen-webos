@@ -7,6 +7,7 @@
 //! Every call runs on a thread of its own, never on the drawing thread. Each change shows at once, then the state the server sends back.
 //! Off the TV nothing is ever sent: the answers come from `LUMEN_FIXTURES/home.json`, a fake server that makes the changes asked of it.
 
+use crate::i18n::t;
 use crate::{root, store, util};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -102,7 +103,8 @@ pub fn air_line(air: &[Air]) -> String {
         Ok(x) => {
             let k = 10f64.powi(digits);
             let r = (x * k).round() / k;
-            if r == r.trunc() { format!("{}", r as i64) } else { format!("{r}") }
+            let shown = if r == r.trunc() { format!("{}", r as i64) } else { format!("{r}") };
+            if crate::i18n::french() { shown.replace('.', ",") } else { shown }
         }
         Err(_) => v.to_string(),
     };
@@ -167,7 +169,7 @@ fn answered(read: Result<Home, String>, read_from: Option<u64>, keep_volume: boo
         false
     };
     if failed {
-        crate::toast("Couldn't reach Home Assistant".to_string(), true);
+        crate::toast(t("Couldn't reach Home Assistant").to_string(), true);
     }
     crate::wake();
 }

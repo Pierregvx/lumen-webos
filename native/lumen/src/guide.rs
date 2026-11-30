@@ -1,3 +1,4 @@
+use crate::i18n;
 use crate::anim::{Anim, EASE_OUT, EASE_SCROLL};
 use crate::card::{Card, GRID_CARD, GUIDE_CARD};
 use crate::clock::clock_text;
@@ -77,8 +78,8 @@ enum View {
     Full,
 }
 
-const MAIN_RAIL: [(View, &str, &str); 2] = [(View::NowNext, "Now and Next", LIST), (View::Full, "Full guide", GRID)];
-const OVER_RAIL: [(View, &str, &str); 3] = [(View::Now, "Now", LIST), (View::Next, "Next", NEXT), (View::Full, "Full guide", GRID)];
+const MAIN_RAIL: [(View, &str, &str); 2] = [(View::NowNext, i18n::later("Now and Next"), LIST), (View::Full, i18n::later("Full guide"), GRID)];
+const OVER_RAIL: [(View, &str, &str); 3] = [(View::Now, i18n::later("Now"), LIST), (View::Next, i18n::later("Next"), NEXT), (View::Full, i18n::later("Full guide"), GRID)];
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Outcome {
@@ -140,9 +141,9 @@ fn in_window(list: &[Programme], win: u64, win_end: u64) -> Vec<&Programme> {
 fn starts_in(p: &Programme, t: u64) -> String {
     let min = ((p.start as i64 - t as i64) as f64 / 60.0).ceil().max(1.0) as i64;
     match (min / 60, min % 60) {
-        (0, m) => format!("in {m} min"),
-        (h, 0) => format!("in {h} hr"),
-        (h, m) => format!("in {h} hr {m} min"),
+        (0, m) => i18n::tn("in {n} min", m),
+        (h, 0) => i18n::tn("in {n} hr", h),
+        (h, m) => i18n::t("in {h} hr {m} min").replace("{h}", &h.to_string()).replace("{m}", &m.to_string()),
     }
 }
 
@@ -456,20 +457,20 @@ impl Guide {
                     let tint = Self::tint(d, "full", DESIGN_W as usize, 0.0, OVER_FULL_TINT);
                     d.picture(tint, 0.0, 0.0, DESIGN_W, DESIGN_H, 1.0);
                 }
-                if let Some(head) = d.text(if over { "Full guide" } else { "Guide" }, &style(56, "700", -0.02, WHITE)) {
+                if let Some(head) = d.text(if over { i18n::t("Full guide") } else { i18n::t("Guide") }, &style(56, "700", -0.02, WHITE)) {
                     head.draw(d, EDGE, 112.0, 1.0);
                 }
                 self.draw_full(d, now, live, t, &clock);
             }
             (_, false) => {
-                if let Some(head) = d.text("Guide", &style(56, "700", -0.02, WHITE)) {
+                if let Some(head) = d.text(i18n::t("Guide"), &style(56, "700", -0.02, WHITE)) {
                     head.draw(d, EDGE, 112.0, 1.0);
                 }
                 let cols = style(22, "500", 0.0, WHITE);
-                if let Some(text) = d.text(&format!("Now · {}", clock(t)), &cols) {
+                if let Some(text) = d.text(&format!("{} · {}", i18n::t("Now"), clock(t)), &cols) {
                     text.draw(d, EDGE + 330.0, 181.0, 0.75);
                 }
-                if let Some(text) = d.text("Next", &cols) {
+                if let Some(text) = d.text(i18n::t("Next"), &cols) {
                     text.draw(d, EDGE + 1160.0, 181.0, 0.75);
                 }
                 self.draw_rows(d, now, live, t, &clock);
@@ -477,7 +478,7 @@ impl Guide {
             (_, true) => {
                 let tint = Self::tint(d, "panel", OVER_PANEL_W as usize, OVER_FADE_W, OVER_TINT);
                 d.picture(tint, 0.0, 0.0, OVER_PANEL_W + OVER_FADE_W, DESIGN_H, 1.0);
-                let head = if self.view == View::Next { "Next".to_string() } else { format!("Now · {}", clock(t)) };
+                let head = if self.view == View::Next { i18n::t("Next").to_string() } else { format!("{} · {}", i18n::t("Now"), clock(t)) };
                 if let Some(text) = d.text(&head, &style(44, "700", -0.02, WHITE)) {
                     text.draw(d, 150.0, 98.0, 1.0);
                 }
@@ -513,7 +514,7 @@ impl Guide {
         let (view_x, view_y, view_w, view_h) = if over { (96.0, 136.0, 784.0, 930.0) } else { (EDGE - 30.0, 192.0, DESIGN_W - 2.0 * EDGE + 60.0, 804.0) };
         let (row_x, row_w) = if over { (120.0, 724.0) } else { (EDGE, DESIGN_W - 2.0 * EDGE) };
         if live.channels.is_empty() {
-            if let Some(text) = d.text("No channels yet. Open Live TV once, then come back.", &style(26, "400", 0.0, WHITE)) {
+            if let Some(text) = d.text(i18n::t("No channels yet. Open Live TV once, then come back."), &style(26, "400", 0.0, WHITE)) {
                 text.draw(d, view_x + 30.0, view_y + 64.0, 0.8);
             }
             return;
@@ -574,10 +575,10 @@ impl Guide {
         let shown_next = over && self.view == View::Next;
         let title = match (shown_next, nn.now, nn.next) {
             (true, _, Some(next)) => next.title.clone(),
-            (true, _, None) => "No guide data".to_string(),
+            (true, _, None) => i18n::t("No guide data").to_string(),
             (false, Some(on), _) => on.title.clone(),
-            (false, None, Some(_)) => "Off air".to_string(),
-            (false, None, None) => "No guide data".to_string(),
+            (false, None, Some(_)) => i18n::t("Off air").to_string(),
+            (false, None, None) => i18n::t("No guide data").to_string(),
         };
         if let Some(text) = d.text_fit(&title, &title_style, block_w) {
             text.draw_scaled(d, at_x(block_x), at_y(y + 55.0), s, off_alpha);
@@ -586,7 +587,7 @@ impl Guide {
         let meta_alpha = 0.8 * off_alpha;
         match (shown_next, nn.now, nn.next) {
             (true, _, Some(next)) | (false, None, Some(next)) => {
-                if let Some(text) = d.text(&format!("Starts at {}", clock(next.start)), &meta) {
+                if let Some(text) = d.text(&i18n::ts("Starts at %s", &clock(next.start)), &meta) {
                     text.draw_scaled(d, at_x(block_x), at_y(meta_y), s, meta_alpha);
                 }
             }
@@ -646,7 +647,7 @@ impl Guide {
                 d.plate(&PH, EDGE, 269.0, 300.0, 22.0, 1.0);
             }
             None => {
-                let says = if live.state == ScheduleState::NowNextOnly { "Only now and next in the guide data" } else { "No guide data" };
+                let says = if live.state == ScheduleState::NowNextOnly { i18n::t("Only now and next in the guide data") } else { i18n::t("No guide data") };
                 if let Some(text) = d.text_fit(says, &style(56, "700", -0.02, WHITE), 1300.0) {
                     text.draw(d, EDGE, 237.0, 1.0);
                 }
@@ -701,7 +702,7 @@ impl Guide {
             }
         }
         if live.channels.is_empty() {
-            if let Some(text) = d.text("No channels yet. Open Live TV once, then come back.", &white(26, "400")) {
+            if let Some(text) = d.text(i18n::t("No channels yet. Open Live TV once, then come back."), &white(26, "400")) {
                 text.draw(d, EDGE, FG_TOP + 64.0, 0.8);
             }
             return;
@@ -736,7 +737,7 @@ impl Guide {
                         let ph = if lit { PH_FOCUS } else { PH };
                         d.plate(&ph, left + 18.0, y + 15.0, (width - 36.0) * 0.7, 22.0, 1.0);
                         d.plate(&ph, left + 18.0, y + 43.0, 60.0, 14.0, 1.0);
-                    } else if let Some(text) = d.text("No guide data", &style(26, "600", -0.01, if lit { FOCUS_INK } else { WHITE })) {
+                    } else if let Some(text) = d.text(i18n::t("No guide data"), &style(26, "600", -0.01, if lit { FOCUS_INK } else { WHITE })) {
                         text.draw(d, left + 18.0, y + 44.0, if lit { 1.0 } else { 0.6 });
                     }
                 }
@@ -814,7 +815,7 @@ impl Guide {
             let y = rail_top + k as f32 * RAIL_STEP;
             let focused = self.on_rail && k == self.rail_at;
             let on = *view == self.view;
-            let label_text = d.text(label, &style(30, "600", 0.0, if focused { FOCUS_INK } else { WHITE }));
+            let label_text = d.text(i18n::t(label), &style(30, "600", 0.0, if focused { FOCUS_INK } else { WHITE }));
             let open_w = label_text.map_or(252.0, |t| (72.0 + t.advance + 28.0).max(252.0));
             let w = if self.on_rail { open_w } else { RAIL_ITEM };
             let alpha = if focused || (on && !self.on_rail) { 1.0 } else if self.on_rail { 0.85 } else { 0.6 };

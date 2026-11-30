@@ -3,6 +3,7 @@
 // (app/src/hooks/useMedia.ts): each title's id, names, progress, place and image addresses. This module copies that file, fetches the images
 // from Jellyfin into the store, draws the row, and on OK opens the web Lumen with {"play":{"id","ticks"}}, which plays the title there.
 // A module of home (declared in home.rs), so it shares the tile drawing and the row layout.
+use crate::i18n::t;
 use super::*;
 use crate::{note, post, store, App};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -349,7 +350,7 @@ impl Home {
             return;
         }
         let lit = self.resume_focused() || !self.engaged;
-        if let Some(title) = d.text("Resume", &ROW_TITLE) {
+        if let Some(title) = d.text(t("Resume"), &ROW_TITLE) {
             title.draw(d, ROWS_EDGE, top - LIVE_TITLE_ABOVE, if lit { 1.0 } else { 0.72 });
         }
         let offset = self.resume.offset.at(now);
@@ -519,7 +520,7 @@ impl App {
         crate::bus::call(crate::LAUNCH, json!({"id": WEB_LUMEN, "params": play_params(&title)}), 6000, move |reply| {
             if let Err(why) = reply {
                 note!("resume: {}: {}", id, why);
-                crate::toast("Lumen did not open".to_string(), true);
+                crate::toast(t("Lumen did not open").to_string(), true);
             }
         });
     }

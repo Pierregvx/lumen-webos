@@ -32,7 +32,7 @@ pub fn from_tv(input_status: &Value, has_tuner: bool) -> Vec<Input> {
     let mut devices: Vec<&Value> = input_status["devices"].as_array().map(|d| d.iter().collect()).unwrap_or_default();
     devices.retain(|d| d["appId"].as_str().is_some_and(|s| !s.is_empty()) && d["label"].as_str().is_some_and(|s| !s.is_empty()));
     devices.sort_by_key(|d| d["port"].as_i64().unwrap_or(0));
-    let live_tv = has_tuner.then(|| Input { app_id: LIVE_TV_APP.into(), label: "Live TV".into(), icon: LIVE_TV_ICON.into(), connected: true });
+    let live_tv = has_tuner.then(|| Input { app_id: LIVE_TV_APP.into(), label: crate::i18n::t("Live TV").into(), icon: LIVE_TV_ICON.into(), connected: true });
     live_tv
         .into_iter()
         .chain(devices.into_iter().map(|d| Input {

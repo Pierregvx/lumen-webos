@@ -1,3 +1,4 @@
+use crate::i18n::{later, t, t_as, tn};
 use crate::anim::{Anim, EASE_OUT, EASE_SCROLL};
 use crate::apps::{background_of, kept_icon_name, App, Icon};
 use crate::draw::{decoded, Decoded, Draw, Style};
@@ -75,13 +76,13 @@ const KEY_W: f32 = 72.0;
 const KEY_H: f32 = 64.0;
 const KEY_GAP: f32 = 10.0;
 const KEY_ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl:", "zxcvbnm./-"];
-const KEY_ACTIONS: [&str; 4] = ["ABC", "Delete", "Clear", "Save"];
-const HINT_SELECT: &str = "OK adds or removes an item · Hold OK to re-order · Back returns";
-const HINT_REORDER: &str = "OK picks up an item · Hold OK or choose Done to finish";
-const HINT_HOLDING: &str = "Arrows move it · OK puts it down · Back cancels";
-const HINT_WALLPAPER: &str = "Left and right change category · OK picks or unpicks · Back returns";
-const WALLPAPER_CATEGORIES: [&str; 2] = ["Landscapes", "Art"];
-const IMMICH_SOURCES: [(&str, &str); 5] = [("immich:recent", "Recent"), ("immich:recent-people", "Recent, with people"), ("immich:memories", "On this day"), ("immich:favorites", "Favourites"), ("immich:all", "All photos")];
+const KEY_ACTIONS: [&str; 4] = [later("ABC"), later("Delete"), later("Clear"), later("Save")];
+const HINT_SELECT: &str = later("OK adds or removes an item · Hold OK to re-order · Back returns");
+const HINT_REORDER: &str = later("OK picks up an item · Hold OK or choose Done to finish");
+const HINT_HOLDING: &str = later("Arrows move it · OK puts it down · Back cancels");
+const HINT_WALLPAPER: &str = later("Left and right change category · OK picks or unpicks · Back returns");
+const WALLPAPER_CATEGORIES: [&str; 2] = [later("Landscapes"), later("Art")];
+const IMMICH_SOURCES: [(&str, &str); 5] = [("immich:recent", later("Recent")), ("immich:recent-people", later("Recent, with people")), ("immich:memories", later("On this day")), ("immich:favorites", later("Favourites")), ("immich:all", later("All photos"))];
 const CHEVRON: &str = "M7.3 2.4L16.7 12 7.3 21.6";
 const TICK: &str = "M5 12.5l4.5 4.5L19 7.5";
 const SCHEDULE_KEYS: [&str; 9] = ["brightnessOn", "blDayAt", "blDay", "blEveningAt", "blEvening", "blNightAt", "blNight", "blRamp", "blEye"];
@@ -601,13 +602,13 @@ impl SettingsScreen {
             let live = self.live.lock().map(|l| l.immich.clone()).unwrap_or_default();
             let picks = self.strings("immichPicks").unwrap_or_else(|| vec!["immich:recent".into()]);
             if live.ready {
-                for (key, title) in IMMICH_SOURCES.iter().map(|(k, t)| (k.to_string(), t.to_string())).chain(live.albums.iter().map(|(id, t)| (format!("immich:album:{id}"), t.clone()))) {
+                for (key, title) in IMMICH_SOURCES.iter().map(|(k, name)| (k.to_string(), t(name).to_string())).chain(live.albums.iter().map(|(id, t)| (format!("immich:album:{id}"), t.clone()))) {
                     entries.push(WpEntry { on: picks.contains(&key), key, title, category: "Immich".into(), thumb: None, plain: None });
                 }
             } else {
-                entries.push(WpEntry { key: "immich:setup".into(), title: "Set up Immich".into(), category: "Immich".into(), on: false, thumb: None, plain: Some("Set up".into()) });
+                entries.push(WpEntry { key: "immich:setup".into(), title: t("Set up Immich").into(), category: "Immich".into(), on: false, thumb: None, plain: Some(t("Set up").into()) });
             }
-            return (vec!["Immich".into()], entries, "Pick which of your Immich photos the home screen shows.".into());
+            return (vec!["Immich".into()], entries, t("Pick which of your Immich photos the home screen shows.").into());
         }
         if kind == "plain" {
             return (Vec::new(), entries, String::new());
@@ -616,16 +617,16 @@ impl SettingsScreen {
         for category in WALLPAPER_CATEGORIES {
             let keys: Vec<String> = self.pictures.iter().filter(|p| p.category == category).map(|p| format!("cloud:{}", p.id)).collect();
             let all = !keys.is_empty() && keys.iter().all(|k| picked.contains(k));
-            entries.push(WpEntry { key: format!("all:{category}"), title: (if all { "Deselect all" } else { "Select all" }).into(), category: category.into(), on: all, thumb: None, plain: Some("All".into()) });
+            entries.push(WpEntry { key: format!("all:{category}"), title: (if all { t("Deselect all") } else { t("Select all") }).into(), category: category.into(), on: all, thumb: None, plain: Some(t("All").into()) });
             for p in self.pictures.iter().filter(|p| p.category == category) {
                 let key = format!("cloud:{}", p.id);
                 entries.push(WpEntry { on: picked.contains(&key), key, title: p.title.clone(), category: category.into(), thumb: Some((p.id.clone(), p.url.clone())), plain: None });
             }
         }
         let summary = match picked.len() {
-            0 => "Nothing picked: the default picture shows.".to_string(),
-            1 => "1 picture picked.".to_string(),
-            n => format!("{n} pictures picked."),
+            0 => t("Nothing picked: the default picture shows.").to_string(),
+            1 => t("1 picture picked.").to_string(),
+            n => tn("{n} pictures picked.", n),
         };
         (WALLPAPER_CATEGORIES.iter().map(|c| c.to_string()).collect(), entries, summary)
     }
@@ -638,12 +639,12 @@ impl SettingsScreen {
 
     fn pick_wallpaper(&mut self, key: &str) -> Outcome {
         if key == "immich:setup" {
-            return Outcome::Toast("Set up Immich first, in Settings > Immich".into(), false);
+            return Outcome::Toast(t("Set up Immich first, in Settings > Immich").into(), false);
         }
         if key.starts_with("immich:") {
             let picks = self.strings("immichPicks").unwrap_or_else(|| vec!["immich:recent".into()]);
             if picks.len() == 1 && picks[0] == key {
-                return Outcome::Toast("Keep at least one source".into(), false);
+                return Outcome::Toast(t("Keep at least one source").into(), false);
             }
             return self.changed(vec![("immichPicks".into(), json!(opts::toggled(&picks, key)))]);
         }
@@ -661,9 +662,9 @@ impl SettingsScreen {
         let all = self.options();
         match self.page() {
             Page::Root => {
-                let mut tabs = vec![(Tab::Apps, "Apps", opts::GRID), (Tab::Sources, "Sources", opts::INPUTS)];
+                let mut tabs = vec![(Tab::Apps, t("Apps"), opts::GRID), (Tab::Sources, t("Sources"), opts::INPUTS)];
                 if self.config["liveTvRow"].as_bool() != Some(false) && !self.channels.is_empty() {
-                    tabs.push((Tab::Channels, "Channels", opts::GUIDE));
+                    tabs.push((Tab::Channels, t("Channels"), opts::GUIDE));
                 }
                 let groups: Vec<_> = GROUPS.iter().filter(|g| g.0 == Group::Wallpaper || all.iter().any(|o| o.group == g.0)).collect();
                 let mut rows = Vec::new();
@@ -681,12 +682,12 @@ impl SettingsScreen {
                     glyphs.push(opts::FILM);
                 }
                 for g in groups {
-                    rows.push(Row { label: g.1.into(), value: None, chevron: true, ticked: None });
+                    rows.push(Row { label: t(g.1).into(), value: None, chevron: true, ticked: None });
                     acts.push(Activate::Push(Page::Group(g.0), 0));
                     glyphs.push(g.2);
                 }
                 let glyph = glyphs.get(self.focus()).copied().unwrap_or(opts::GEAR);
-                Some(ListPage { title: "Settings".into(), glyph, descriptions: vec![String::new(); rows.len()], rows, acts })
+                Some(ListPage { title: t("Settings").into(), glyph, descriptions: vec![String::new(); rows.len()], rows, acts })
             }
             Page::Group(group) => {
                 let (title, glyph) = group_named(group);
@@ -697,11 +698,11 @@ impl SettingsScreen {
                 let (categories, _, summary) = self.wallpaper_tab();
                 if group == Group::Wallpaper && !categories.is_empty() {
                     let at = list.iter().position(|o| o.id == "wp-type").map_or(0, |i| i + 1);
-                    rows.insert(at, Row { label: "Choose wallpaper".into(), value: None, chevron: true, ticked: None });
+                    rows.insert(at, Row { label: t("Choose wallpaper").into(), value: None, chevron: true, ticked: None });
                     descriptions.insert(at, summary);
                     acts.insert(at, Activate::Push(Page::Wallpaper, 0));
                 }
-                Some(ListPage { title: title.into(), glyph, rows, descriptions, acts })
+                Some(ListPage { title: t(title).into(), glyph, rows, descriptions, acts })
             }
             Page::Choice(id) => {
                 let o = all.iter().find(|o| o.id == id)?;
@@ -864,11 +865,11 @@ impl SettingsScreen {
             }
             "glass-lab" => Outcome::GlassLab,
             "tv-scripts" => match state {
-                None => Outcome::Toast((if cfg!(feature = "webos") { "Still checking the TV" } else { "Only on the TV" }).into(), false),
-                Some(s) if s.scripts == "unshipped" => Outcome::Toast("This build has no TV scripts in it".into(), true),
+                None => Outcome::Toast((if cfg!(feature = "webos") { t("Still checking the TV") } else { t("Only on the TV") }).into(), false),
+                Some(s) if s.scripts == "unshipped" => Outcome::Toast(t("This build has no TV scripts in it").into(), true),
                 Some(_) => {
                     let at = dir.clone();
-                    tv::run_job(&live, id, &dir, move |done| root::install_tv_scripts(&at, move |ok| done(ok.map(|ok| (if ok { "TV scripts installed" } else { "Could not install the TV scripts" }).to_string()))));
+                    tv::run_job(&live, id, &dir, move |done| root::install_tv_scripts(&at, move |ok| done(ok.map(|ok| (if ok { t("TV scripts installed") } else { t("Could not install the TV scripts") }).to_string()))));
                     Outcome::Stay
                 }
             },
@@ -905,13 +906,13 @@ impl SettingsScreen {
     }
 
     fn tv_action(&mut self, id: &'static str, state: Option<tv::TvState>, live: &Shared, dir: &str) -> Outcome {
-        let Some(s) = state else { return Outcome::Toast((if cfg!(feature = "webos") { "Still checking the TV" } else { "Only on the TV" }).into(), false) };
+        let Some(s) = state else { return Outcome::Toast((if cfg!(feature = "webos") { t("Still checking the TV") } else { t("Only on the TV") }).into(), false) };
         if !s.scripts_ready() {
-            return Outcome::Toast("Install the TV scripts first, in Settings > System > TV scripts.".into(), false);
+            return Outcome::Toast(t("Install the TV scripts first, in Settings > System > TV scripts.").into(), false);
         }
         let action = match id {
             "tv-restart" => {
-                tv::run_job(live, id, dir, |done| root::reboot(move |r| done(r.map(|_| "Restarting the TV".to_string()))));
+                tv::run_job(live, id, dir, |done| root::reboot(move |r| done(r.map(|_| t("Restarting the TV").to_string()))));
                 return Outcome::Stay;
             }
             // on this Lumen: OK turns it off; elsewhere, the web Lumen included, OK moves it here: never off by mistake
@@ -919,10 +920,10 @@ impl SettingsScreen {
             "tv-power-on" if s.power_on == crate::APP_ID => "powerOnOff",
             "tv-home" => "nativeOn",
             "tv-power-on" => "powerOnOn",
-            "privacy-agreements" if s.agreements == Some(0) && !s.backup => return Outcome::Toast("Already withdrawn. LG's own menus can give them again.".into(), false),
+            "privacy-agreements" if s.agreements == Some(0) && !s.backup => return Outcome::Toast(t("Already withdrawn. LG's own menus can give them again.").into(), false),
             "privacy-agreements" if s.agreements == Some(0) => "agreementsRestore",
             "privacy-agreements" => "agreementsOff",
-            "privacy-lmt" | "privacy-liveplus" if (if id == "privacy-lmt" { &s.lmt } else { &s.live_plus }).is_empty() => return Outcome::Toast("This TV has no such setting".into(), false),
+            "privacy-lmt" | "privacy-liveplus" if (if id == "privacy-lmt" { &s.lmt } else { &s.live_plus }).is_empty() => return Outcome::Toast(t("This TV has no such setting").into(), false),
             "privacy-lmt" if s.lmt == "on" => "lmtOff",
             "privacy-lmt" => "lmtOn",
             "privacy-liveplus" if s.live_plus == "on" => "livePlusOff",
@@ -1189,7 +1190,7 @@ impl SettingsScreen {
                 c.to_string()
             }
         } else {
-            (if col == 0 && self.caps { "abc" } else { KEY_ACTIONS[col] }).to_string()
+            (if col == 0 && self.caps { "abc" } else if col == 2 { t_as("Clear (keyboard)", KEY_ACTIONS[col]) } else { t(KEY_ACTIONS[col]) }).to_string()
         }
     }
 
@@ -1518,7 +1519,7 @@ impl SettingsScreen {
             let caret = Self::shape(d, "set:caret", 3.0, 38.0, 1.5, 0.0, ShapeLook { fill: [0.067, 0.067, 0.067, 1.0], rim: 0.0, shadow: None });
             d.picture(caret, caret_x, y + (ROW_H - 38.0) / 2.0, 3.0, 38.0, alpha);
         }
-        self.write(d, "Arrows and OK type · Save keeps it · Back cancels", &DESCRIPTION, VIEW_X + 84.0 + dx, baseline(VIEW_TOP + 110.0, 26.0 * 1.2, 26.0), 0.55 * alpha);
+        self.write(d, t("Arrows and OK type · Save keeps it · Back cancels"), &DESCRIPTION, VIEW_X + 84.0 + dx, baseline(VIEW_TOP + 110.0, 26.0 * 1.2, 26.0), 0.55 * alpha);
         let top = VIEW_TOP + 170.0;
         let width = KEY_ROWS[0].len() as f32 * (KEY_W + KEY_GAP) - KEY_GAP;
         let left = ROW_X + (ROW_W - width) / 2.0 + dx;
@@ -1656,22 +1657,22 @@ impl SettingsScreen {
 
     fn draw_grid(&mut self, d: &mut Draw, tab: Tab, pictures: Vec<Option<(Tex, Tex, [f32; 3])>>, dx: f32, alpha: f32, now: u32) {
         let (items, shown) = self.grid_list(tab);
-        let (title, noun) = match tab {
-            Tab::Apps => ("Apps", "apps"),
-            Tab::Sources => ("Sources", "sources"),
-            Tab::Channels => ("Channels", "channels"),
+        let (title, re_order) = match tab {
+            Tab::Apps => (t("Apps"), t("Re-order apps")),
+            Tab::Sources => (t("Sources"), t("Re-order sources")),
+            Tab::Channels => (t("Channels"), t("Re-order channels")),
         };
-        let hint = if self.held.is_some() {
+        let hint = t(if self.held.is_some() {
             HINT_HOLDING
         } else if self.reordering {
             HINT_REORDER
         } else {
             HINT_SELECT
-        };
+        });
         self.head(d, title, GRID_LEFT, hint, dx, alpha);
-        self.draw_button(d, &if self.reordering { "Done".to_string() } else { format!("Re-order {noun}") }, dx, alpha, now);
+        self.draw_button(d, if self.reordering { t("Done") } else { re_order }, dx, alpha, now);
         if self.reordering && items.is_empty() {
-            self.write(d, "Nothing on the home screen yet.", &HINT, GRID_LEFT + dx, baseline(CONTENT_TOP, 22.0 * 1.2, 22.0), 0.55 * alpha);
+            self.write(d, t("Nothing on the home screen yet."), &HINT, GRID_LEFT + dx, baseline(CONTENT_TOP, 22.0 * 1.2, 22.0), 0.55 * alpha);
         }
         let offset = self.grid_scroll.at(now);
         let focused = (self.zone == Zone::Content).then_some(self.grid_index);
@@ -1755,7 +1756,7 @@ impl SettingsScreen {
 
     fn chips(&mut self, d: &Draw, categories: &[String]) -> Vec<(f32, f32)> {
         let inner = CHIPS_W - 12.0;
-        let widths: Vec<f32> = categories.iter().map(|c| self.measure(d, c, &CHIP_ON)).collect();
+        let widths: Vec<f32> = categories.iter().map(|c| self.measure(d, t(c), &CHIP_ON)).collect();
         let spare = ((inner - widths.iter().sum::<f32>()) / categories.len().max(1) as f32).max(0.0);
         let mut x = ROWS_EDGE + 6.0;
         widths
@@ -1769,7 +1770,7 @@ impl SettingsScreen {
     }
 
     fn draw_wallpaper(&mut self, d: &mut Draw, dx: f32, alpha: f32, now: u32) {
-        self.head(d, "Wallpaper", ROWS_EDGE, HINT_WALLPAPER, dx, alpha);
+        self.head(d, t("Wallpaper"), ROWS_EDGE, t(HINT_WALLPAPER), dx, alpha);
         let (categories, _, _) = self.wallpaper_tab();
         let chips = self.chips(d, &categories);
         let bar = Self::shape(d, "set:chips", CHIPS_W, CHIPS_H, CHIPS_H / 2.0, SHAPE_MARGIN, ShapeLook { fill: [1.0, 1.0, 1.0, 0.1], rim: 1.0, shadow: None });
@@ -1794,8 +1795,8 @@ impl SettingsScreen {
             let Some(&(cx, cw)) = chips.get(i) else { continue };
             let on = i == self.wp_cat;
             let style = if on && chips_focused { &CHIP_FOCUS } else if on { &CHIP_ON } else { &CHIP };
-            let w = self.measure(d, name, style);
-            self.write(d, name, style, cx + cw / 2.0 - w / 2.0 + dx, baseline(CONTENT_TOP + 6.0, CHIP_H, 22.0), alpha * if on { 1.0 } else { 0.75 });
+            let w = self.measure(d, t(name), style);
+            self.write(d, t(name), style, cx + cw / 2.0 - w / 2.0 + dx, baseline(CONTENT_TOP + 6.0, CHIP_H, 22.0), alpha * if on { 1.0 } else { 0.75 });
         }
         let top = CONTENT_TOP + CHIPS_H + 26.0;
         let list = self.wp_list(self.wp_shown);

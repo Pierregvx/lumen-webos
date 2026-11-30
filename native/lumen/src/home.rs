@@ -1,3 +1,4 @@
+use crate::i18n::{later, t, ts};
 use crate::anim::{Anim, EASE, EASE_OUT, EASE_SCROLL, EASE_VEIL};
 use crate::apps::background_of;
 use crate::draw::{decoded, Decoded, Draw, Glass, Plate, Style};
@@ -143,7 +144,7 @@ const TRASH: &str = "M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 
 const MINUS: &str = "M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM8 12h8";
 const FOLDER: &str = "M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z";
 const OPEN_DOT: f32 = 10.0;
-pub const TOP_ITEMS: [(&str, &str, &str); 3] = [("controls", "Control Center", SLIDERS), ("settings", "Settings", GEAR), ("inputs", "Inputs", INPUTS)];
+pub const TOP_ITEMS: [(&str, &str, &str); 3] = [("controls", later("Control Center"), SLIDERS), ("settings", later("Settings"), GEAR), ("inputs", later("Inputs"), INPUTS)];
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Shown {
@@ -1293,12 +1294,12 @@ impl Home {
 
     fn menu_label(&self, item: MenuItem) -> &'static str {
         match item {
-            MenuItem::Uninstall if self.menu.confirm => "Press OK again to uninstall",
-            MenuItem::Uninstall => "Uninstall App",
-            MenuItem::Remove => "Remove from Home Screen",
-            MenuItem::AddToFolder => "Add to Folder",
+            MenuItem::Uninstall if self.menu.confirm => t("Press OK again to uninstall"),
+            MenuItem::Uninstall => t("Uninstall App"),
+            MenuItem::Remove => t("Remove from Home Screen"),
+            MenuItem::AddToFolder => t("Add to Folder"),
             MenuItem::Into(at) => FOLDER_PRESETS[at],
-            MenuItem::TakeOut => "Take out of Folder",
+            MenuItem::TakeOut => t("Take out of Folder"),
         }
     }
 
@@ -1597,7 +1598,7 @@ impl Home {
                 temp.draw(d, x, WEATHER_BASELINE, alpha);
                 x += temp.advance + 12.0;
             }
-            if let Some(cond) = d.text(&w.label, &WEATHER_LINE) {
+            if let Some(cond) = d.text(t(&w.label), &WEATHER_LINE) {
                 cond.draw(d, x, WEATHER_BASELINE, alpha);
             }
         }
@@ -1703,7 +1704,7 @@ impl Home {
             let g = 28.0 * scale;
             d.inked_picture(icon, cx - g / 2.0, cy - g / 2.0, g, g, [1.0, 1.0, 1.0, 0.62 * alpha]);
             if f > 0.0 && !self.panel_open && self.lab.is_none() {
-                if let Some(text) = d.text(label, &PILL_LABEL) {
+                if let Some(text) = d.text(t(label), &PILL_LABEL) {
                     let x = if at == TOP_ITEMS.len() - 1 { pill_left(at) + PILL - text.advance } else { cx - text.advance / 2.0 };
                     text.draw(d, x, PILL_LABEL_BASELINE, f * alpha);
                 }
@@ -1924,7 +1925,7 @@ impl Home {
         }
         if self.moving.is_some() && self.zone == Zone::Rows {
             let hint = Style { px: 26, weight: "500", spacing_em: 0.0, feature: "", ink: INK_ON_PHOTO, shadows: &TEXT_SHADOW };
-            if let Some(text) = d.text("Move with the arrows · OK to drop · Hold OK for more", &hint) {
+            if let Some(text) = d.text(t("Move with the arrows · OK to drop · Hold OK for more"), &hint) {
                 text.draw(d, DESIGN_W / 2.0 - text.advance / 2.0, 120.0 + 26.0, 1.0);
             }
         }
@@ -1972,7 +1973,7 @@ impl Home {
                 None => {
                     d.let_go(|key| key == icon_key(&id) || key == tile_key(&id) || key.starts_with(&format!("{}:", tile_key(&id))));
                     let color = (id != GUIDE_TILE).then(|| crate::card::colour_of(&s.name));
-                    let title = if id == GUIDE_TILE { "Guide".to_string() } else { s.name.clone() };
+                    let title = if id == GUIDE_TILE { t("Guide").to_string() } else { s.name.clone() };
                     Tile { bg: color.unwrap_or(TILE_WITHOUT_COLOUR), app: Shown { id, title, icon_file: s.logo.clone(), glyph: None, color, inside: None }, focus: Anim::still(0.0) }
                 }
             };
@@ -2007,7 +2008,7 @@ impl Home {
             return;
         }
         let lit = self.live_focused() || !self.engaged;
-        if let Some(title) = d.text("Live TV", &ROW_TITLE) {
+        if let Some(title) = d.text(t("Live TV"), &ROW_TITLE) {
             title.draw(d, ROWS_EDGE, top - LIVE_TITLE_ABOVE, if lit { 1.0 } else { 0.72 });
         }
         let offset = self.live_offset.at(now);
@@ -2028,7 +2029,7 @@ impl Home {
                 let icon = d.glyph(GUIDE_GLYPH, (TILE_H * 0.58) as i32, 1.6);
                 d.inked_picture(icon, x + w / 2.0 - g / 2.0, y + h / 2.0 - g / 2.0, g, g, [INK_ON_PHOTO[0], INK_ON_PHOTO[1], INK_ON_PHOTO[2], 1.0]);
                 if f > 0.0 && !self.hide_names {
-                    if let Some(text) = d.text("Guide", &TILE_LABEL) {
+                    if let Some(text) = d.text(t("Guide"), &TILE_LABEL) {
                         text.draw(d, left + TILE_W / 2.0 - text.advance / 2.0, top + GRID_LABEL_BELOW - GRID_LABEL_RISE * f, f);
                     }
                 }
@@ -2071,9 +2072,9 @@ impl Home {
         }
         let title = match (&shown.now, &shown.next) {
             (Some(now), _) => now.title.clone(),
-            (None, Some(_)) => "Off air".to_string(),
-            (None, None) if shown.loading => "Loading…".to_string(),
-            (None, None) => "No guide data".to_string(),
+            (None, Some(_)) => t("Off air").to_string(),
+            (None, None) if shown.loading => t("Loading…").to_string(),
+            (None, None) => t("No guide data").to_string(),
         };
         if let Some(text) = d.text_fit(&title, &INFO_TITLE, LIVE_INFO_W) {
             text.draw(d, left, top + 61.0, alpha);
@@ -2094,13 +2095,13 @@ impl Home {
                     left_text.draw(d, x, times_baseline, 0.9 * alpha);
                 }
                 if let Some(next) = next {
-                    if let Some(text) = d.text_fit(&format!("Next {} · {}", clock(next.start), next.title), &INFO_LINE, LIVE_INFO_W) {
+                    if let Some(text) = d.text_fit(&format!("{} {} · {}", t("Next"), clock(next.start), next.title), &INFO_LINE, LIVE_INFO_W) {
                         text.draw(d, left, top + 134.0, 0.7 * alpha);
                     }
                 }
             }
             (None, Some(next)) => {
-                if let Some(text) = d.text(&format!("Starts at {}", clock(next.start)), &INFO_LINE) {
+                if let Some(text) = d.text(&ts("Starts at %s", &clock(next.start)), &INFO_LINE) {
                     text.draw(d, left, times_baseline, 0.9 * alpha);
                 }
             }

@@ -1,4 +1,5 @@
 use crate::settings_tv::{side_title, Immich, SideApps, Test, TvState};
+use crate::i18n::{later, t, tn};
 use serde_json::{json, Value};
 
 pub const HOUSE: &str = "M3 11.5 12 4l9 7.5M5.5 9.8V20h13V9.8M10 20v-6h4v6";
@@ -16,16 +17,16 @@ pub const GEAR: &str = crate::home::TOP_ITEMS[1].2;
 pub const INPUTS: &str = crate::home::TOP_ITEMS[2].2;
 
 const LUMEN_IDS: [&str; 3] = ["com.samrenfrew.lumen", "com.samrenfrew.lumen.dev", "com.samrenfrew.lumen.native"];
-const NEEDS_SCRIPTS: &str = "Install the TV scripts first, in Settings > System > TV scripts. ";
-const IMMICH_SOURCES: [(&str, &str); 5] = [("immich:recent", "Recent"), ("immich:recent-people", "Recent, with people"), ("immich:memories", "On this day"), ("immich:favorites", "Favourites"), ("immich:all", "All photos")];
+const NEEDS_SCRIPTS: &str = later("Install the TV scripts first, in Settings > System > TV scripts. ");
+const IMMICH_SOURCES: [(&str, &str); 5] = [("immich:recent", later("Recent")), ("immich:recent-people", later("Recent, with people")), ("immich:memories", later("On this day")), ("immich:favorites", later("Favourites")), ("immich:all", later("All photos"))];
 const SIDE_DESCRIPTIONS: [&str; 1] = [
-    "One app for the Guide over Live TV, Quick Settings on the gear, your screensaver photos over the app you are in, and the Dock on Home. Switch each on or off below. Off removes it from the TV.",
+    later("One app for the Guide over Live TV, Quick Settings on the gear, your screensaver photos over the app you are in, and the Dock on Home. Switch each on or off below. Off removes it from the TV."),
 ];
 const OVERLAY_ROWS: [(&str, &str, &str); 4] = [
-    ("overlay-guide", "Guide over Live TV", "LIST opens Now and Next over Live TV, GUIDE the full guide. Off leaves LIST to the TV, and GUIDE opens Lumen's Guide."),
-    ("overlay-quick", "Quick Settings on the gear", "Sound, picture and backlight over any app, on the gear button. In Lumen the gear opens Control Center. Off gives the gear back to LG."),
-    ("overlay-saver", "Screensaver over apps", "Your screensaver photos over the app you are watching, so after a key the app is where you left it. Off opens Lumen's own screensaver instead."),
-    ("overlay-dock", "Dock over apps", "Home over an app brings up Lumen's dock over it: OK opens an app, Down or a second Home opens Lumen. Off makes Home open Lumen at once."),
+    ("overlay-guide", later("Guide over Live TV"), later("LIST opens Now and Next over Live TV, GUIDE the full guide. Off leaves LIST to the TV, and GUIDE opens Lumen's Guide.")),
+    ("overlay-quick", later("Quick Settings on the gear"), later("Sound, picture and backlight over any app, on the gear button. In Lumen the gear opens Control Center. Off gives the gear back to LG.")),
+    ("overlay-saver", later("Screensaver over apps"), later("Your screensaver photos over the app you are watching, so after a key the app is where you left it. Off opens Lumen's own screensaver instead.")),
+    ("overlay-dock", later("Dock over apps"), later("Home over an app brings up Lumen's dock over it: OK opens an app, Down or a second Home opens Lumen. Off makes Home open Lumen at once.")),
 ];
 pub const SIDE_OPTIONS: [&str; 1] = ["side-overlay"];
 // Side apps (the overlay app from Sam's releases) stay out of Settings on this TV: its tools/tv scripts have no `overlay` verbs
@@ -52,18 +53,18 @@ pub enum Group {
 }
 
 pub const GROUPS: [(Group, &str, &str); 12] = [
-    (Group::Home, "Home Screen", HOUSE),
-    (Group::LiveTv, "Live TV", GUIDE),
-    (Group::Wallpaper, "Wallpaper", PICTURE),
-    (Group::Screensaver, "Screensaver", MOON),
-    (Group::Brightness, "Brightness", SUN),
-    (Group::Appearance, "Appearance", CONTRAST),
+    (Group::Home, later("Home Screen"), HOUSE),
+    (Group::LiveTv, later("Live TV"), GUIDE),
+    (Group::Wallpaper, later("Wallpaper"), PICTURE),
+    (Group::Screensaver, later("Screensaver"), MOON),
+    (Group::Brightness, later("Brightness"), SUN),
+    (Group::Appearance, later("Appearance"), CONTRAST),
     (Group::Photos, "Immich", IMAGE),
-    (Group::Region, "Region", GLOBE),
-    (Group::Tv, "Home and Power", POWER),
-    (Group::Privacy, "Privacy", EYE),
-    (Group::SideApps, "Side apps", GRID),
-    (Group::System, "System", GEAR),
+    (Group::Region, later("Region"), GLOBE),
+    (Group::Tv, later("Home and Power"), POWER),
+    (Group::Privacy, later("Privacy"), EYE),
+    (Group::SideApps, later("Side apps"), GRID),
+    (Group::System, later("System"), GEAR),
 ];
 
 pub fn group_named(group: Group) -> (&'static str, &'static str) {
@@ -141,7 +142,7 @@ pub fn number(config: &Value, key: &str, default: f64) -> f64 {
 }
 
 fn on_off(on: bool) -> String {
-    (if on { "On" } else { "Off" }).to_string()
+    (if on { t("On") } else { t("Off") }).to_string()
 }
 
 fn same(a: &Value, b: &Value) -> bool {
@@ -205,81 +206,85 @@ pub fn options(config: &Value, facts: &Facts) -> Vec<Opt> {
     let mut r = Rows { config, out: Vec::new() };
     let c = config;
     let live_tv_row = flag(c, "liveTvRow", true);
-    r.switch("live-tv-row", Group::Home, "Live TV row", "A row of TV channels under your apps, showing what is on now and next, with the Guide at the end. OK on a channel opens Live TV on it. Settings > Channels picks the channels.", "liveTvRow", true);
-    r.counted("first-row", Group::Home, "Apps per row", "How many apps a row holds: the dock, and each row of the grid below it. With 7 the tiles are a little smaller, with 5 a little bigger.", words(&["5", "6", "7"]), &[5.0, 6.0, 7.0], "firstRow", 6.0);
-    r.switch("hide-names", Group::Home, "Hide app names", "No names under the apps on the home screen, not even the one in focus. Settings still shows them.", "hideNames", false);
-    r.switch("show-recents", Group::Home, "Show recents indicator", "A dot over the apps that are open.", "showRecents", true);
-    r.switch("wallpaper-captions", Group::Home, "Wallpaper captions", "The picture's title and artist at the bottom right.", "wallpaperCaptions", true);
-    r.switch("show-weather", Group::Home, "Date and weather", "Today's date and the temperature at the top left. The temperature needs a Weather city in Settings > Region; it comes from open-meteo.com.", "showWeather", true);
+    r.switch("live-tv-row", Group::Home, t("Live TV row"), t("A row of TV channels under your apps, showing what is on now and next, with the Guide at the end. OK on a channel opens Live TV on it. Settings > Channels picks the channels."), "liveTvRow", true);
+    r.counted("first-row", Group::Home, t("Apps per row"), t("How many apps a row holds: the dock, and each row of the grid below it. With 7 the tiles are a little smaller, with 5 a little bigger."), words(&["5", "6", "7"]), &[5.0, 6.0, 7.0], "firstRow", 6.0);
+    r.switch("hide-names", Group::Home, t("Hide app names"), t("No names under the apps on the home screen, not even the one in focus. Settings still shows them."), "hideNames", false);
+    r.switch("show-recents", Group::Home, t("Show recents indicator"), t("A dot over the apps that are open."), "showRecents", true);
+    r.switch("wallpaper-captions", Group::Home, t("Wallpaper captions"), t("The picture's title and artist at the bottom right."), "wallpaperCaptions", true);
+    r.switch("show-weather", Group::Home, t("Date and weather"), t("Today's date and the temperature at the top left. The temperature needs a Weather city in Settings > Region; it comes from open-meteo.com."), "showWeather", true);
     let home_cast = if flag(c, "homeForecast", false) { text(c, "homeForecastSize", "small") } else { "off" };
-    r.named("resume-picture", Group::Home, "Resume picture", "On the Resume row, the title in focus shows its picture in place of the wallpaper once the focus rests. Quick: after 0.3 s. Normal: after 0.7 s, so moving along the row at a normal pace never loads one. Off: the wallpaper stays.", &["Off", "Quick", "Normal"], &["off", "quick", "normal"], "resumePicture", "normal");
-    r.listed("home-forecast", Group::Home, "Weather widget", "The next few hours of weather, above the dock on the left. Small: the next 6 hours. Large: the weather now with today's high and low, and the next 7 hours with the chance of rain. Needs a Weather city.", words(&["Off", "Small", "Large"]), vec![json!("off"), json!("small"), json!("large")], json!(home_cast));
+    r.named("resume-picture", Group::Home, t("Resume picture"), t("On the Resume row, the title in focus shows its picture in place of the wallpaper once the focus rests. Quick: after 0.3 s. Normal: after 0.7 s, so moving along the row at a normal pace never loads one. Off: the wallpaper stays."), &[t("Off"), t("Quick"), t("Normal")], &["off", "quick", "normal"], "resumePicture", "normal");
+    r.listed("home-forecast", Group::Home, t("Weather widget"), t("The next few hours of weather, above the dock on the left. Small: the next 6 hours. Large: the weather now with today's high and low, and the next 7 hours with the chance of rain. Needs a Weather city."), words(&[t("Off"), t("Small"), t("Large")]), vec![json!("off"), json!("small"), json!("large")], json!(home_cast));
 
     if facts.dev && live_tv_row {
-        r.yes_no("guide-preview", Group::LiveTv, "Preview in the Guide", "A live picture of the channel in focus in the Guide. It starts when you stop on a channel for a moment, so flicking through does not tune each one.", &["Off", "On"], "guidePreview", false);
-        r.yes_no("home-preview", Group::LiveTv, "Preview on the Live TV row", "On the home screen, the channel in focus on the Live TV row turns into its live picture after a moment.", &["Off", "On"], "homePreview", false);
+        r.yes_no("guide-preview", Group::LiveTv, t("Preview in the Guide"), t("A live picture of the channel in focus in the Guide. It starts when you stop on a channel for a moment, so flicking through does not tune each one."), &[t("Off"), t("On")], "guidePreview", false);
+        r.yes_no("home-preview", Group::LiveTv, t("Preview on the Live TV row"), t("On the home screen, the channel in focus on the Live TV row turns into its live picture after a moment."), &[t("Off"), t("On")], "homePreview", false);
         if flag(c, "guidePreview", false) || flag(c, "homePreview", false) {
-            r.yes_no("guide-sound", Group::LiveTv, "Sound", "Play the channel's sound with the preview, or keep it silent.", &["Muted", "On"], "guideSound", false);
+            r.yes_no("guide-sound", Group::LiveTv, t("Sound"), t("Play the channel's sound with the preview, or keep it silent."), &[t("Muted"), t("On")], "guideSound", false);
         }
     }
 
     let immich = facts.immich;
-    let (type_labels, type_values): (&[&str], &[&str]) = if immich.ready { (&["Pictures", "Immich photos", "Plain"], &["pictures", "immich", "plain"]) } else { (&["Pictures", "Plain"], &["pictures", "plain"]) };
+    let (type_labels, type_values): (&[&str], &[&str]) = if immich.ready { (&[t("Pictures"), t("Immich photos"), t("Plain")], &["pictures", "immich", "plain"]) } else { (&[t("Pictures"), t("Plain")], &["pictures", "plain"]) };
     let type_description = if immich.ready {
-        "Pictures from the library, your Immich photos, or a plain background. Choose wallpaper then picks which ones."
+        t("Pictures from the library, your Immich photos, or a plain background. Choose wallpaper then picks which ones.")
     } else {
-        "Pictures from the library, or a plain background. Choose wallpaper then picks which ones. Connect Immich in Settings > Immich to use your own photos."
+        t("Pictures from the library, or a plain background. Choose wallpaper then picks which ones. Connect Immich in Settings > Immich to use your own photos.")
     };
-    r.named("wp-type", Group::Wallpaper, "Wallpaper type", type_description, type_labels, type_values, "wallpaperType", "pictures");
+    r.named("wp-type", Group::Wallpaper, t("Wallpaper type"), type_description, type_labels, type_values, "wallpaperType", "pictures");
     let kind = text(c, "wallpaperType", "pictures");
     if kind == "pictures" || kind == "immich" {
-        r.counted("wp-auto", Group::Wallpaper, "Change wallpaper automatically", "Shows another of your pictures every 30 seconds to 60 minutes.", words(&["Off", "30 sec", "1 min", "5 min", "15 min", "30 min", "60 min"]), &[0.0, 0.5, 1.0, 5.0, 15.0, 30.0, 60.0], "wpAutoMinutes", 0.0);
-        r.switch("wp-new", Group::Wallpaper, "New picture on startup", "Opens on another of your pictures each time. Off, it opens on the last one it showed.", "wpNewOnLaunch", true);
+        r.counted("wp-auto", Group::Wallpaper, t("Change wallpaper automatically"), t("Shows another of your pictures every 30 seconds to 60 minutes."), words(&[t("Off"), t("30 sec"), t("1 min"), t("5 min"), t("15 min"), t("30 min"), t("60 min")]), &[0.0, 0.5, 1.0, 5.0, 15.0, 30.0, 60.0], "wpAutoMinutes", 0.0);
+        r.switch("wp-new", Group::Wallpaper, t("New picture on startup"), t("Opens on another of your pictures each time. Off, it opens on the last one it showed."), "wpNewOnLaunch", true);
     }
-    r.named("night-dim", Group::Wallpaper, "Dim the wallpaper", "A darker wallpaper, easier on the eyes in a dark room. At night: between 7 pm and 6 am.", &["Off", "At night", "Always"], &["off", "night", "always"], "wallpaperDim", "off");
+    r.named("night-dim", Group::Wallpaper, t("Dim the wallpaper"), t("A darker wallpaper, easier on the eyes in a dark room. At night: between 7 pm and 6 am."), &[t("Off"), t("At night"), t("Always")], &["off", "night", "always"], "wallpaperDim", "off");
     if kind != "plain" {
-        r.switch("print-look", Group::Wallpaper, "Print look", "Pictures look printed on paper rather than lit up: a little darker, a faint cream tint, and light falling from the top left.", "printLook", false);
+        r.switch("print-look", Group::Wallpaper, t("Print look"), t("Pictures look printed on paper rather than lit up: a little darker, a faint cream tint, and light falling from the top left."), "printLook", false);
     }
 
     let saver_on = flag(c, "ambientOn", false);
-    r.listed("ambient-on", Group::Screensaver, "Screensaver", "Enabled: this app's screensaver replaces the TV's, a slow crossfade of pictures with the clock; any key returns to the home screen. Disabled: the TV's default LG screensaver runs. The TV's own auto power-off still applies.", words(&["Enabled", "Disabled"]), vec![json!("on"), json!("off")], json!(if saver_on { "on" } else { "off" }));
+    r.listed("ambient-on", Group::Screensaver, t("Screensaver"), t("Enabled: this app's screensaver replaces the TV's, a slow crossfade of pictures with the clock; any key returns to the home screen. Disabled: the TV's default LG screensaver runs. The TV's own auto power-off still applies."), words(&[t("Enabled"), t("Disabled")]), vec![json!("on"), json!("off")], json!(if saver_on { "on" } else { "off" }));
     if saver_on {
-        r.counted("idle-screensaver", Group::Screensaver, "Start on the home screen after", "Starts the screensaver when the home screen has been left alone this long. The TV's own screensaver timer still covers everything else.", words(&["Never", "30 seconds", "1 minute", "2 minutes", "5 minutes"]), &[0.0, 30.0, 60.0, 120.0, 300.0], "idleSeconds", 0.0);
+        r.counted("idle-screensaver", Group::Screensaver, t("Start on the home screen after"), t("Starts the screensaver when the home screen has been left alone this long. The TV's own screensaver timer still covers everything else."), words(&[t("Never"), t("30 seconds"), t("1 minute"), t("2 minutes"), t("5 minutes")]), &[0.0, 30.0, 60.0, 120.0, 300.0], "idleSeconds", 0.0);
         if immich.ready {
-            r.named("saver-show", Group::Screensaver, "Show", "What the screensaver shows. Wallpaper pictures: the pictures picked in Wallpaper > Choose wallpaper. Immich photos: photos from your Immich server.", &["Wallpaper pictures", "Immich photos"], &["wallpaper", "immich"], "saverShow", "wallpaper");
+            r.named("saver-show", Group::Screensaver, t("Show"), t("What the screensaver shows. Wallpaper pictures: the pictures picked in Wallpaper > Choose wallpaper. Immich photos: photos from your Immich server."), &[t("Wallpaper pictures"), t("Immich photos")], &["wallpaper", "immich"], "saverShow", "wallpaper");
         }
         if immich.ready && text(c, "saverShow", "wallpaper") == "immich" {
-            let sources: Vec<(String, String)> = IMMICH_SOURCES.iter().map(|(k, t)| (k.to_string(), t.to_string())).chain(immich.albums.iter().map(|(id, title)| (format!("immich:album:{id}"), title.clone()))).collect();
+            let sources: Vec<(String, String)> = IMMICH_SOURCES.iter().map(|(k, name)| (k.to_string(), t(name).to_string())).chain(immich.albums.iter().map(|(id, title)| (format!("immich:album:{id}"), title.clone()))).collect();
             let picks: Vec<usize> = text(c, "ambient", "immich:recent").split('|').filter_map(|k| sources.iter().position(|(key, _)| key == k)).collect();
-            let value = if picks.len() == 1 { sources[picks[0]].1.clone() } else { format!("{} sources", picks.len()) };
+            let value = if picks.len() == 1 { sources[picks[0]].1.clone() } else { tn("{n} sources", picks.len()) };
             let kind = Kind::List { labels: sources.iter().map(|s| s.1.clone()).collect(), values: sources.iter().map(|s| json!(s.0)).collect(), at: picks.first().copied().unwrap_or(0), picks: Some(picks) };
-            r.out.push(Opt { id: "ambient", group: Group::Screensaver, label: "Immich photos".into(), description: "Which Immich photos the screensaver shows. Pick several and it mixes them.".into(), value, kind });
+            r.out.push(Opt { id: "ambient", group: Group::Screensaver, label: t("Immich photos").into(), description: t("Which Immich photos the screensaver shows. Pick several and it mixes them.").into(), value, kind });
         }
-        r.counted("ambient-seconds", Group::Screensaver, "Time on each picture", "How long each picture stays on the screensaver before the next one fades in.", words(&["10 seconds", "20 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes"]), &[10.0, 20.0, 30.0, 60.0, 120.0, 300.0], "ambientSeconds", 30.0);
-        r.named("ambient-brightness", Group::Screensaver, "Brightness", "Turns the TV's backlight down while the screensaver shows, and back up when you press a key.", &["As the TV is set", "Dim", "Very dim"], &["tv", "dim", "low"], "ambientBrightness", "dim");
+        r.counted("ambient-seconds", Group::Screensaver, t("Time on each picture"), t("How long each picture stays on the screensaver before the next one fades in."), words(&[t("10 seconds"), t("20 seconds"), t("30 seconds"), t("1 minute"), t("2 minutes"), t("5 minutes")]), &[10.0, 20.0, 30.0, 60.0, 120.0, 300.0], "ambientSeconds", 30.0);
+        r.named("ambient-brightness", Group::Screensaver, t("Brightness"), t("Turns the TV's backlight down while the screensaver shows, and back up when you press a key."), &[t("As the TV is set"), t("Dim"), t("Very dim")], &["tv", "dim", "low"], "ambientBrightness", "dim");
         let saver_cast = if flag(c, "saverForecast", false) { text(c, "saverForecastSize", "small") } else { "off" };
-        r.listed("saver-forecast", Group::Screensaver, "Weather widget", "The next few hours of weather on the screensaver, at the bottom between the clock and the date. Small: the next 6 hours. Large: the weather now with today's high and low, and the next 7 hours with the chance of rain. Needs a Weather city.", words(&["Off", "Small", "Large"]), vec![json!("off"), json!("small"), json!("large")], json!(saver_cast));
+        r.listed("saver-forecast", Group::Screensaver, t("Weather widget"), t("The next few hours of weather on the screensaver, at the bottom between the clock and the date. Small: the next 6 hours. Large: the weather now with today's high and low, and the next 7 hours with the chance of rain. Needs a Weather city."), words(&[t("Off"), t("Small"), t("Large")]), vec![json!("off"), json!("small"), json!("large")], json!(saver_cast));
     }
 
-    r.yes_no("brightness-on", Group::Brightness, "Brightness schedule", "Sets the TV's brightness at the start of the day, the evening and the night, and Eye Comfort if you choose. It works while Lumen is closed, and needs the TV scripts (Settings > System). A change by hand stays until the next part of the day. Turn off anything else that sets the brightness on a timer, such as Home Assistant, so the two do not fight.", &["Off", "On"], "brightnessOn", false);
+    r.yes_no("brightness-on", Group::Brightness, t("Brightness schedule"), t("Sets the TV's brightness at the start of the day, the evening and the night, and Eye Comfort if you choose. It works while Lumen is closed, and needs the TV scripts (Settings > System). A change by hand stays until the next part of the day. Turn off anything else that sets the brightness on a timer, such as Home Assistant, so the two do not fight."), &[t("Off"), t("On")], "brightnessOn", false);
     if flag(c, "brightnessOn", false) {
         let levels: Vec<f64> = (0..=20).map(|i| i as f64 * 5.0).collect();
         let level_labels: Vec<String> = levels.iter().map(|l| l.to_string()).collect();
         let times = |from, to| half_hours(from, to);
         for (id, label, description, key, default, from, to) in [
-            ("brightness-day-at", "Day starts", "When the day brightness is set.", "blDayAt", "07:00", 5, 12),
-            ("brightness-evening-at", "Evening starts", "When the evening brightness is set.", "blEveningAt", "18:00", 15, 22),
-            ("brightness-night-at", "Night starts", "When the night brightness is set. It holds until the day starts again.", "blNightAt", "22:00", 19, 26),
+            ("brightness-day-at", t("Day starts"), t("When the day brightness is set."), "blDayAt", "07:00", 5, 12),
+            ("brightness-evening-at", t("Evening starts"), t("When the evening brightness is set."), "blEveningAt", "18:00", 15, 22),
+            ("brightness-night-at", t("Night starts"), t("When the night brightness is set. It holds until the day starts again."), "blNightAt", "22:00", 19, 26),
         ] {
             let at = times(from, to);
             let now = json!(text(c, key, default));
             r.listed(id, Group::Brightness, label, description, at.clone(), at.iter().map(|t| json!(t)).collect(), now);
         }
-        for (id, label, part, key, default) in [("brightness-day", "Day brightness", "day", "blDay", 80.0), ("brightness-evening", "Evening brightness", "evening", "blEvening", 60.0), ("brightness-night", "Night brightness", "night", "blNight", 30.0)] {
-            r.counted(id, Group::Brightness, label, &format!("The TV's backlight through the {part}, from 0 to 100."), level_labels.clone(), &levels, key, default);
+        for (id, label, description, key, default) in [
+            ("brightness-day", t("Day brightness"), t("The TV's backlight through the day, from 0 to 100."), "blDay", 80.0),
+            ("brightness-evening", t("Evening brightness"), t("The TV's backlight through the evening, from 0 to 100."), "blEvening", 60.0),
+            ("brightness-night", t("Night brightness"), t("The TV's backlight through the night, from 0 to 100."), "blNight", 30.0),
+        ] {
+            r.counted(id, Group::Brightness, label, description, level_labels.clone(), &levels, key, default);
         }
-        r.counted("brightness-ramp", Group::Brightness, "Change", "How each part of the day moves to its brightness. At once: it jumps when that part starts. Over a time: it starts at the last part's brightness and changes a little each minute until it gets there. While it changes, a change by hand lasts only a minute.", words(&["At once", "Over 30 minutes", "Over 1 hour", "Over 1½ hours", "Over 2 hours"]), &[0.0, 30.0, 60.0, 90.0, 120.0], "blRamp", 0.0);
-        r.named("brightness-eye", Group::Brightness, "Eye Comfort", "Eye Comfort makes the picture warmer. As the TV is set: the schedule leaves it alone. Otherwise it is turned on and off with the parts of the day.", &["As the TV is set", "Off all day", "Evening and night", "Night only"], &["keep", "off", "evening", "night"], "blEye", "keep");
+        r.counted("brightness-ramp", Group::Brightness, t("Change"), t("How each part of the day moves to its brightness. At once: it jumps when that part starts. Over a time: it starts at the last part's brightness and changes a little each minute until it gets there. While it changes, a change by hand lasts only a minute."), words(&[t("At once"), t("Over 30 minutes"), t("Over 1 hour"), t("Over 1½ hours"), t("Over 2 hours")]), &[0.0, 30.0, 60.0, 90.0, 120.0], "blRamp", 0.0);
+        r.named("brightness-eye", Group::Brightness, t("Eye Comfort"), t("Eye Comfort makes the picture warmer. As the TV is set: the schedule leaves it alone. Otherwise it is turned on and off with the parts of the day."), &[t("As the TV is set"), t("Off all day"), t("Evening and night"), t("Night only")], &["keep", "off", "evening", "night"], "blEye", "keep");
         let order = ["brightness-day-at", "brightness-day", "brightness-evening-at", "brightness-evening", "brightness-night-at", "brightness-night", "brightness-ramp", "brightness-eye"];
         let (mut kept, mut schedule): (Vec<Opt>, Vec<Opt>) = r.out.drain(..).partition(|o| !order.contains(&o.id));
         schedule.sort_by_key(|o| order.iter().position(|id| *id == o.id));
@@ -287,29 +292,29 @@ pub fn options(config: &Value, facts: &Facts) -> Vec<Opt> {
         r.out = kept;
     }
 
-    r.switch("reduce-motion", Group::Appearance, "Reduce motion", "Focus, rows and panels change at once, without sliding, fading or zooming.", "reduceMotion", false);
-    r.switch("liquid-glass", Group::Appearance, "Liquid glass", "The glass bends the picture behind it at its edges, with a faint colour fringe, on the app bar and every glass button.", "liquidGlass", true);
+    r.switch("reduce-motion", Group::Appearance, t("Reduce motion"), t("Focus, rows and panels change at once, without sliding, fading or zooming."), "reduceMotion", false);
+    r.switch("liquid-glass", Group::Appearance, t("Liquid glass"), t("The glass bends the picture behind it at its edges, with a faint colour fringe, on the app bar and every glass button."), "liquidGlass", true);
     if facts.dev {
-        r.action("glass-lab", Group::Appearance, "Glass lab", "Opens the home screen with sliders for every part of the glass, to try them on the wallpaper. Back leaves it. What you set stays.".into(), "Open".into());
+        r.action("glass-lab", Group::Appearance, "Glass lab", t("Opens the home screen with sliders for every part of the glass, to try them on the wallpaper. Back leaves it. What you set stays.").into(), t("Open").into());
     }
 
-    let shown_key = if immich.key.is_empty() { "Not set".to_string() } else { format!("\u{2022}\u{2022}\u{2022}\u{2022} {}", immich.key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>()) };
-    r.out.push(Opt { id: "immich-url", group: Group::Photos, label: "Server address".into(), description: "Your Immich server as you would open it in a browser at home: scheme, address and port, for example http://192.168.1.10:2283.".into(), value: if immich.url.is_empty() { "Not set".into() } else { immich.url.clone() }, kind: Kind::Text { value: immich.url.clone(), placeholder: "http://192.168.1.10:2283" } });
-    r.out.push(Opt { id: "immich-key", group: Group::Photos, label: "API key".into(), description: "In Immich: Account Settings > API Keys > New API Key, with only album.read, asset.read, asset.view, memory.read, face.read and stack.read. Read-only, so it can only show photos.".into(), value: shown_key, kind: Kind::Text { value: immich.key.clone(), placeholder: "The key from Immich" } });
+    let shown_key = if immich.key.is_empty() { t("Not set").to_string() } else { format!("\u{2022}\u{2022}\u{2022}\u{2022} {}", immich.key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>()) };
+    r.out.push(Opt { id: "immich-url", group: Group::Photos, label: t("Server address").into(), description: t("Your Immich server as you would open it in a browser at home: scheme, address and port, for example http://192.168.1.10:2283.").into(), value: if immich.url.is_empty() { t("Not set").into() } else { immich.url.clone() }, kind: Kind::Text { value: immich.url.clone(), placeholder: "http://192.168.1.10:2283" } });
+    r.out.push(Opt { id: "immich-key", group: Group::Photos, label: t("API key").into(), description: t("In Immich: Account Settings > API Keys > New API Key, with only album.read, asset.read, asset.view, memory.read, face.read and stack.read. Read-only, so it can only show photos.").into(), value: shown_key, kind: Kind::Text { value: immich.key.clone(), placeholder: t("The key from Immich") } });
     let tested = match immich.test {
-        Test::Testing => "Testing",
-        Test::Failed => "Failed",
-        Test::Idle if immich.ready => "Connected",
-        Test::Idle => "Not connected",
+        Test::Testing => t("Testing"),
+        Test::Failed => t("Failed"),
+        Test::Idle if immich.ready => t("Connected"),
+        Test::Idle => t("Not connected"),
     };
-    r.action("immich-test", Group::Photos, "Test connection", "Checks the address and the key with your server. When it passes, Lumen saves them on the TV and your Immich photos can be the wallpaper and the screensaver.".into(), tested.into());
+    r.action("immich-test", Group::Photos, t("Test connection"), t("Checks the address and the key with your server. When it passes, Lumen saves them on the TV and your Immich photos can be the wallpaper and the screensaver.").into(), tested.into());
     if immich.ready {
-        r.counted("immich-recent-days", Group::Photos, "Recent photos from", "How far back the Recent and Recent, with people sources reach, for the wallpaper and the screensaver.", words(&["Last month", "Last 3 months", "Last 6 months", "Last year"]), &[30.0, 90.0, 180.0, 365.0], "immichRecentDays", 180.0);
+        r.counted("immich-recent-days", Group::Photos, t("Recent photos from"), t("How far back the Recent and Recent, with people sources reach, for the wallpaper and the screensaver."), words(&[t("Last month"), t("Last 3 months"), t("Last 6 months"), t("Last year")]), &[30.0, 90.0, 180.0, 365.0], "immichRecentDays", 180.0);
     }
 
-    r.named("clock-format", Group::Region, "Clock", "Auto follows the TV's own 12/24-hour setting. Choose 12-hour or 24-hour to override it.", &["Auto", "12-hour", "24-hour"], &["auto", "12h", "24h"], "clockFormat", "auto");
+    r.named("clock-format", Group::Region, t("Clock"), t("Auto follows the TV's own 12/24-hour setting. Choose 12-hour or 24-hour to override it."), &[t("Auto"), t("12-hour"), t("24-hour")], &["auto", "12h", "24h"], "clockFormat", "auto");
     if text(c, "clockFormat", "auto") != "24h" {
-        r.switch("show-ampm", Group::Region, "AM/PM on the clock", "Show AM or PM beside the time when the clock is 12-hour.", "showAmPm", true);
+        r.switch("show-ampm", Group::Region, t("AM/PM on the clock"), t("Show AM or PM beside the time when the clock is 12-hour."), "showAmPm", true);
     }
     let mut countries: Vec<(&str, &str)> = Vec::new();
     for city in facts.cities {
@@ -318,38 +323,38 @@ pub fn options(config: &Value, facts: &Facts) -> Vec<Opt> {
         }
     }
     let country = text(c, "weatherCountry", "");
-    r.listed("weather-country", Group::Region, "Weather country", "Pick your country, then the city below. Until a city is chosen no weather is shown and nothing is fetched.", std::iter::once("Any".to_string()).chain(countries.iter().map(|(_, name)| name.to_string())).collect(), std::iter::once(json!("")).chain(countries.iter().map(|(code, _)| json!(code))).collect(), json!(country));
+    r.listed("weather-country", Group::Region, t("Weather country"), t("Pick your country, then the city below. Until a city is chosen no weather is shown and nothing is fetched."), std::iter::once(t("Any").to_string()).chain(countries.iter().map(|(_, name)| name.to_string())).collect(), std::iter::once(json!("")).chain(countries.iter().map(|(code, _)| json!(code))).collect(), json!(country));
     let in_country: Vec<&str> = facts.cities.iter().filter(|city| country.is_empty() || !countries.iter().any(|(code, _)| *code == country) || city.code == country).map(|city| city.name.as_str()).collect();
     let city = text(c, "weatherCity", "");
     let (value, kind) = list(
-        ["Not set", "Auto"].iter().map(|s| s.to_string()).chain(in_country.iter().map(|s| s.to_string())).collect(),
+        [t("Not set"), t("Auto")].iter().map(|s| s.to_string()).chain(in_country.iter().map(|s| s.to_string())).collect(),
         [json!(""), json!(crate::weather::AUTO_PLACE)].into_iter().chain(in_country.iter().map(|s| json!(s))).collect(),
         &json!(city),
         Some(city.to_string()).filter(|c| !c.is_empty()),
     );
-    r.out.push(Opt { id: "weather-city", group: Group::Region, label: "Weather city".into(), description: "Not set: no weather. Auto finds your area from your internet connection, which sends your IP address to ipwho.is and can be a few towns off. Or pick a city.".into(), value, kind });
+    r.out.push(Opt { id: "weather-city", group: Group::Region, label: t("Weather city").into(), description: t("Not set: no weather. Auto finds your area from your internet connection, which sends your IP address to ipwho.is and can be a few towns off. Or pick a city.").into(), value, kind });
 
     tv_rows(&mut r, facts);
     if SHOW_SIDE_APPS {
         side_rows(&mut r, facts);
     }
-    r.action(FILMS_SETTINGS, Group::Media, "Films & series…", "Jellyfin, Seerr, the picks server, Play in, For you and the seasons. They live in the web Lumen: this opens its Settings on that page.".into(), String::new());
+    r.action(FILMS_SETTINGS, Group::Media, t("Films & series…"), t("Jellyfin, Seerr, the picks server, Play in, For you and the seasons. They live in the web Lumen: this opens its Settings on that page.").into(), String::new());
 
     let scripts = match facts.tv {
-        _ if facts.busy == "tv-scripts" => "Working",
-        None if facts.tv_failed => "Not on a TV",
-        None => "Checking",
+        _ if facts.busy == "tv-scripts" => t("Working"),
+        None if facts.tv_failed => t("Not on a TV"),
+        None => t("Checking"),
         Some(tv) => match tv.scripts.as_str() {
-            "ok" => "Up to date",
-            "old" => "Update",
-            "missing" => "Install",
-            _ => "Not in this build",
+            "ok" => t("Up to date"),
+            "old" => t("Update"),
+            "missing" => t("Install"),
+            _ => t("Not in this build"),
         },
     };
-    r.action("tv-scripts", Group::System, "TV scripts", "The scripts Lumen runs on the TV as root: the Home button watcher, Home and Power, and Privacy. They ship inside Lumen; this copies this build's into place and restarts them. Needs the Homebrew Channel with root.".into(), scripts.into());
-    r.action("lg-home", Group::System, "LG Home", "Opens LG's own home screen. The Home button opens Lumen again once you leave it.".into(), (if facts.busy == "lg-home" { "Working" } else { "Open" }).into());
-    r.switch("show-all-apps", Group::System, "Show system apps", "Offer the TV's own apps (Live TV, LG Channels, AirPlay, Screen Share, Game Optimizer, TV Settings) in Settings > Apps, so you can add them to the home screen.", "showAllApps", false);
-    r.action("restore-backup", Group::System, "Restore settings from the TV", "Lumen keeps its settings on the TV (/var/lib/homehook/lumen-config.json), shared with the web Lumen. This reads that copy again, replacing the settings here.".into(), "Restore".into());
+    r.action("tv-scripts", Group::System, t("TV scripts"), t("The scripts Lumen runs on the TV as root: the Home button watcher, Home and Power, and Privacy. They ship inside Lumen; this copies this build's into place and restarts them. Needs the Homebrew Channel with root.").into(), scripts.into());
+    r.action("lg-home", Group::System, "LG Home", t("Opens LG's own home screen. The Home button opens Lumen again once you leave it.").into(), (if facts.busy == "lg-home" { t("Working") } else { t("Open") }).into());
+    r.switch("show-all-apps", Group::System, t("Show system apps"), t("Offer the TV's own apps (Live TV, LG Channels, AirPlay, Screen Share, Game Optimizer, TV Settings) in Settings > Apps, so you can add them to the home screen."), "showAllApps", false);
+    r.action("restore-backup", Group::System, t("Restore settings from the TV"), t("Lumen keeps its settings on the TV (/var/lib/homehook/lumen-config.json), shared with the web Lumen. This reads that copy again, replacing the settings here.").into(), t("Restore").into());
     r.out
 }
 
@@ -358,37 +363,37 @@ fn tv_rows(r: &mut Rows, facts: &Facts) {
     let ready = tv.is_some_and(TvState::scripts_ready);
     let shown = |id: &str, value: String| -> String {
         if facts.busy == id {
-            "Working".into()
+            t("Working").into()
         } else if tv.is_none() {
-            (if facts.tv_failed { "Not on a TV" } else { "Checking" }).into()
+            (if facts.tv_failed { t("Not on a TV") } else { t("Checking") }).into()
         } else if !ready {
-            "Needs TV scripts".into()
+            t("Needs TV scripts").into()
         } else {
             value
         }
     };
-    let pre = if tv.is_some() && !ready { NEEDS_SCRIPTS } else { "" };
-    let on_off = |v: &str| (if v == "on" { "On" } else if v == "off" { "Off" } else { "Not on this TV" }).to_string();
+    let pre = if tv.is_some() && !ready { t(NEEDS_SCRIPTS) } else { "" };
+    let on_off = |v: &str| (if v == "on" { t("On") } else if v == "off" { t("Off") } else { t("Not on this TV") }).to_string();
     let lumen_home = tv.is_some_and(|t| LUMEN_IDS.contains(&t.home.as_str()));
     let native_why = tv.map_or("", TvState::native_why);
     // the web Lumen as Home is shown by name, and OK then moves Home here: it never turns Home off by mistake
-    let which = |id: &str| if id == NATIVE_ID { "Lumen" } else { "Web Lumen" };
-    r.action("tv-home", Group::Tv, "Home button opens", format!("{pre}{}", if !native_why.is_empty() && !lumen_home { native_why } else { "Which app LG's own Home routes open: the Home button, Exit, and Back out of an app. Web Lumen: OK moves them to this Lumen. Lumen's LG Home button still opens LG Home." }), shown("tv-home", (if lumen_home { which(tv.map_or("", |t| t.home.as_str())) } else if !native_why.is_empty() { "Not available" } else { "LG Home" }).into()));
+    let which = |id: &str| if id == NATIVE_ID { "Lumen" } else { t("Web Lumen") };
+    r.action("tv-home", Group::Tv, t("Home button opens"), format!("{pre}{}", if !native_why.is_empty() && !lumen_home { native_why } else { t("Which app LG's own Home routes open: the Home button, Exit, and Back out of an app. Web Lumen: OK moves them to this Lumen. Lumen's LG Home button still opens LG Home.") }), shown("tv-home", (if lumen_home { which(tv.map_or("", |t| t.home.as_str())) } else if !native_why.is_empty() { t("Not available") } else { "LG Home" }).into()));
     let power_why = tv.map_or("", TvState::power_on_why);
     let power_lumen = tv.is_some_and(|t| LUMEN_IDS.contains(&t.power_on.as_str()));
     let pending = tv.is_some_and(TvState::power_on_pending);
-    r.action("tv-power-on", Group::Tv, "When the TV turns on", format!("{pre}{}", if !power_why.is_empty() && !power_lumen { power_why } else { "Lumen: the power button and a start after a power cut open Lumen first, before Live TV is drawn. Casting, Wake-on-LAN and HDMI-CEC still go where they ask. Takes effect after the TV restarts." }), shown("tv-power-on", format!("{}{}", if power_lumen { which(tv.map_or("", |t| t.power_on.as_str())) } else if !power_why.is_empty() { "Not available" } else { "Last input" }, if pending { " (after a restart)" } else { "" })));
+    r.action("tv-power-on", Group::Tv, t("When the TV turns on"), format!("{pre}{}", if !power_why.is_empty() && !power_lumen { power_why } else { t("Lumen: the power button and a start after a power cut open Lumen first, before Live TV is drawn. Casting, Wake-on-LAN and HDMI-CEC still go where they ask. Takes effect after the TV restarts.") }), shown("tv-power-on", format!("{}{}", if power_lumen { which(tv.map_or("", |t| t.power_on.as_str())) } else if !power_why.is_empty() { t("Not available") } else { t("Last input") }, if pending { format!(" {}", t("(after a restart)")) } else { String::new() })));
     if pending {
-        r.action("tv-restart", Group::Tv, "Restart the TV now", "The TV reads what it opens at power-on only when it starts. This restarts it now.".into(), shown("tv-restart", "Restart".into()));
+        r.action("tv-restart", Group::Tv, t("Restart the TV now"), t("The TV reads what it opens at power-on only when it starts. This restarts it now.").into(), shown("tv-restart", t("Restart").into()));
     }
     let agreements = tv.and_then(|t| t.agreements);
-    r.action("privacy-agreements", Group::Privacy, "LG data agreements", format!("{pre}{}Withdraws LG's optional agreements: screen recognition, ads based on what you watch, personalised ads, ad cookies, sharing with data partners, extra usage data, remote diagnostics and marketing. Voice and the terms of use stay. OK again puts back what was there before.", if tv.is_some_and(|t| !t.node) { "This TV has no node to change them safely. " } else { "" }), shown("privacy-agreements", match agreements { None => "Unknown".into(), Some(0) => "Withdrawn".into(), Some(n) => format!("{n} given") }));
-    r.action("privacy-lmt", Group::Privacy, "Limit ad tracking", format!("{pre}The TV's own setting: apps are asked not to use its advertising ID to profile you."), shown("privacy-lmt", on_off(tv.map_or("", |t| &t.lmt))));
-    r.action("privacy-liveplus", Group::Privacy, "Live Plus", format!("{pre}LG's screen recognition: it samples what is on screen, from apps and HDMI alike, to work out what you watch. Off is the private choice."), shown("privacy-liveplus", on_off(tv.map_or("", |t| &t.live_plus))));
-    r.action("privacy-hosts", Group::Privacy, "Block LG ad servers", format!("{pre}{}Blocks LG's ad, tracking and screen recognition servers on the TV itself. The Content Store, app updates and streaming apps keep working.", if tv.is_some_and(|t| !t.hosts_writable) { "This TV's /etc/hosts cannot be written, so nothing can be blocked. " } else { "" }), shown("privacy-hosts", on_off_flag(tv.is_some_and(|t| t.hosts))));
-    let running = tv.filter(|t| t.services && t.services_running > 0).map_or(String::new(), |t| format!(" {} still running.", t.services_running));
-    r.action("privacy-services", Group::Privacy, "Stop LG tracking services", format!("{pre}Stops LG's log uploaders, suggestion and screen recognition services, and stops them again at each start. Frees about 10 MB. LG's ad service stays, as some streaming apps wait for it.{running}"), shown("privacy-services", on_off_flag(tv.is_some_and(|t| t.services))));
-    r.action("privacy-updates", Group::Privacy, "Block TV software updates", format!("{pre}A software update can remove root, and with it Lumen's TV scripts. This is the Homebrew Channel's own switch, and takes effect after the TV restarts."), shown("privacy-updates", on_off_flag(tv.is_some_and(|t| t.updates))));
+    r.action("privacy-agreements", Group::Privacy, t("LG data agreements"), format!("{pre}{}{}", if tv.is_some_and(|t| !t.node) { t("This TV has no node to change them safely. ") } else { "" }, t("Withdraws LG's optional agreements: screen recognition, ads based on what you watch, personalised ads, ad cookies, sharing with data partners, extra usage data, remote diagnostics and marketing. Voice and the terms of use stay. OK again puts back what was there before.")), shown("privacy-agreements", match agreements { None => t("Unknown").into(), Some(0) => t("Withdrawn").into(), Some(n) => tn("{n} given", n) }));
+    r.action("privacy-lmt", Group::Privacy, t("Limit ad tracking"), format!("{pre}{}", t("The TV's own setting: apps are asked not to use its advertising ID to profile you.")), shown("privacy-lmt", on_off(tv.map_or("", |t| &t.lmt))));
+    r.action("privacy-liveplus", Group::Privacy, "Live Plus", format!("{pre}{}", t("LG's screen recognition: it samples what is on screen, from apps and HDMI alike, to work out what you watch. Off is the private choice.")), shown("privacy-liveplus", on_off(tv.map_or("", |t| &t.live_plus))));
+    r.action("privacy-hosts", Group::Privacy, t("Block LG ad servers"), format!("{pre}{}{}", if tv.is_some_and(|t| !t.hosts_writable) { t("This TV's /etc/hosts cannot be written, so nothing can be blocked. ") } else { "" }, t("Blocks LG's ad, tracking and screen recognition servers on the TV itself. The Content Store, app updates and streaming apps keep working.")), shown("privacy-hosts", on_off_flag(tv.is_some_and(|t| t.hosts))));
+    let running = tv.filter(|t| t.services && t.services_running > 0).map_or(String::new(), |tv| format!(" {}", tn("{n} still running.", tv.services_running)));
+    r.action("privacy-services", Group::Privacy, t("Stop LG tracking services"), format!("{pre}{}{running}", t("Stops LG's log uploaders, suggestion and screen recognition services, and stops them again at each start. Frees about 10 MB. LG's ad service stays, as some streaming apps wait for it.")), shown("privacy-services", on_off_flag(tv.is_some_and(|t| t.services))));
+    r.action("privacy-updates", Group::Privacy, t("Block TV software updates"), format!("{pre}{}", t("A software update can remove root, and with it Lumen's TV scripts. This is the Homebrew Channel's own switch, and takes effect after the TV restarts.")), shown("privacy-updates", on_off_flag(tv.is_some_and(|t| t.updates))));
 }
 
 fn on_off_flag(on: bool) -> String {
@@ -400,38 +405,38 @@ fn side_rows(r: &mut Rows, facts: &Facts) {
     for (at, id) in crate::root::SIDE_APPS.iter().enumerate() {
         let option = SIDE_OPTIONS[at];
         let value = match side.map(|s| s.installed(id)) {
-            _ if facts.busy == option => "Working".to_string(),
-            None => "Checking".into(),
-            Some(Some(version)) => format!("On, {version}"),
-            Some(None) => "Off".into(),
+            _ if facts.busy == option => t("Working").to_string(),
+            None => t("Checking").into(),
+            Some(Some(version)) => format!("{}, {version}", t("On")),
+            Some(None) => t("Off").into(),
         };
-        r.action(option, Group::SideApps, side_title(id), SIDE_DESCRIPTIONS[at].into(), value);
+        r.action(option, Group::SideApps, side_title(id), t(SIDE_DESCRIPTIONS[at]).into(), value);
     }
     if side.is_some_and(|s| s.installed(crate::root::SIDE_APPS[0]).is_some()) {
         for (option, title, description) in OVERLAY_ROWS {
             let feature = &option["overlay-".len()..];
             let value = match facts.tv {
-                _ if facts.busy == option => "Working".to_string(),
-                None => "Checking".into(),
-                Some(tv) if !tv.scripts_ready() => "Needs TV scripts".into(),
+                _ if facts.busy == option => t("Working").to_string(),
+                None => t("Checking").into(),
+                Some(tv) if !tv.scripts_ready() => t("Needs TV scripts").into(),
                 Some(tv) => on_off(!tv.overlay_off.iter().any(|f| f == feature)),
             };
-            r.action(option, Group::SideApps, title, description.into(), value);
+            r.action(option, Group::SideApps, t(title), t(description).into(), value);
         }
-        r.counted("dock-hide", Group::SideApps, "Dock hides after", "How long the Dock stays over an app with no key pressed. Back always hides it at once.", words(&["Never", "10 seconds", "30 seconds", "1 minute"]), &[0.0, 10.0, 30.0, 60.0], "dockHideSeconds", 30.0);
+        r.counted("dock-hide", Group::SideApps, t("Dock hides after"), t("How long the Dock stays over an app with no key pressed. Back always hides it at once."), words(&[t("Never"), t("10 seconds"), t("30 seconds"), t("1 minute")]), &[0.0, 10.0, 30.0, 60.0], "dockHideSeconds", 30.0);
     }
     if let Some(side) = side.filter(|s| crate::root::SIDE_APPS.iter().any(|id| s.installed(id).is_some())) {
         let n = side.behind().len();
         let value = if facts.busy == "side-update" {
-            "Working".to_string()
+            t("Working").to_string()
         } else if side.latest.is_none() {
-            (if side.offline { "Could not check" } else { "Checking" }).into()
+            (if side.offline { t("Could not check") } else { t("Checking") }).into()
         } else if n > 0 {
-            format!("Update {n} app{}", if n > 1 { "s" } else { "" })
+            if n > 1 { tn("Update {n} apps", n) } else { t("Update 1 app").to_string() }
         } else {
-            "Up to date".into()
+            t("Up to date").into()
         };
-        r.action("side-update", Group::SideApps, "Update side apps", "Gets the newest version of each side app that is on, from Lumen's releases on GitHub (the ones the Homebrew Channel lists), and installs it.".into(), value);
+        r.action("side-update", Group::SideApps, t("Update side apps"), t("Gets the newest version of each side app that is on, from Lumen's releases on GitHub (the ones the Homebrew Channel lists), and installs it.").into(), value);
     }
 }
 
@@ -481,7 +486,7 @@ pub fn chosen(opt: &Opt, index: usize, config: &Value, cities: &[City]) -> Resul
             let mut picks: Vec<String> = text(config, "ambient", "immich:recent").split('|').filter(|k| !k.is_empty()).map(String::from).collect();
             if picks.contains(&v) {
                 if picks.len() == 1 {
-                    return Err("Keep at least one source".into());
+                    return Err(t("Keep at least one source").into());
                 }
                 picks.retain(|k| *k != v);
             } else {

@@ -305,9 +305,9 @@ pub fn progress(p: &Programme, t: u64) -> f32 {
 pub fn time_left(p: &Programme, t: u64) -> String {
     let min = ((p.end as i64 - t as i64) as f64 / 60.0).ceil().max(1.0) as i64;
     match (min / 60, min % 60) {
-        (0, m) => format!("{m} min left"),
-        (h, 0) => format!("{h} hr left"),
-        (h, m) => format!("{h} hr {m} min left"),
+        (0, m) => crate::i18n::tn("{n} min left", m),
+        (h, 0) => crate::i18n::tn("{n} hr left", h),
+        (h, m) => crate::i18n::t("{h} hr {m} min left").replace("{h}", &h.to_string()).replace("{m}", &m.to_string()),
     }
 }
 

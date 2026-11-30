@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
-[ $# -ge 1 ] || { echo "usage: [LUMEN_PRIVATE=1] [LUMEN_HOME=1] [LUMEN_IPTV=1] host-shot.sh <out.png> [--as lumen-guide|lumen-quick] [--at <ms>] [--against <kept.png, from native/lumen>] [left|right|up|down|back ...]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: [LUMEN_LANG=fr-FR] [LUMEN_PRIVATE=1] [LUMEN_HOME=1] [LUMEN_IPTV=1] host-shot.sh <out.png> [--as lumen-guide|lumen-quick] [--at <ms>] [--against <kept.png, from native/lumen>] [left|right|up|down|back ...]" >&2; exit 2; }
 OUT=$1
 shift
 PROGRAM=lumen

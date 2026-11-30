@@ -1,20 +1,21 @@
 // The Films & series tile: it opens the web Lumen (com.samrenfrew.lumen), which keeps Films & series, the player and the subtitles, straight on
 // that screen. It has the web Lumen's own tile id (lumen:media, app/src/config/builtinApps.ts), so the two home screens share its place in
 // lumen-config.json's appIds. It shows only while the web Lumen is installed. Back from Films & series comes back here ({"from": ...}).
+use crate::i18n::{later, t};
 use crate::apps::{App, Icon};
 use crate::{bus, note, post, ticks, APP_ID, LAUNCH};
 use serde_json::{json, Value};
 
 pub const TILE: &str = "lumen:media";
 pub const WEB_LUMEN: &str = "com.samrenfrew.lumen";
-const TITLE: &str = "Films & series";
+const TITLE: &str = later("Films & series");
 const COLOR: [f32; 3] = [0.294, 0.227, 0.561];
 const FILM: &str = "M4 9.5h16V19H4zM4 9.5l-.6-3.4 15.8-2.8.6 3.4zM7.8 5.6l2.6 3M12.7 4.7l2.6 3";
 
 /** The installed apps, with the Films & series tile after them when the web Lumen is one of them. */
 pub fn with_tile(mut apps: Vec<App>) -> Vec<App> {
     if apps.iter().any(|a| a.id == WEB_LUMEN) && !apps.iter().any(|a| a.id == TILE) {
-        apps.push(App { id: TILE.into(), title: TITLE.into(), icon: Icon::Glyph(FILM), color: Some(COLOR) });
+        apps.push(App { id: TILE.into(), title: t(TITLE).into(), icon: Icon::Glyph(FILM), color: Some(COLOR) });
     }
     apps
 }
@@ -35,7 +36,7 @@ pub fn open_settings() {
     bus::call(LAUNCH, settings_payload(), 6000, |reply| {
         if let Err(why) = reply {
             note!("films & series settings: {}", why);
-            crate::toast("The web Lumen did not open".into(), true);
+            crate::toast(t("The web Lumen did not open").into(), true);
         }
     });
 }
@@ -45,7 +46,7 @@ pub fn open() {
     bus::call(LAUNCH, launch_payload(), 6000, |reply| {
         if let Err(why) = reply {
             note!("films & series: {}", why);
-            post(|app| app.home.toast("Films & series did not open", true, ticks()));
+            post(|app| app.home.toast(t("Films & series did not open"), true, ticks()));
         }
     });
 }

@@ -1,3 +1,4 @@
+use crate::i18n::later;
 use crate::store;
 use crate::util::http_get;
 use serde_json::{json, Value};
@@ -77,14 +78,14 @@ fn kind_of(code: i64) -> Kind {
 
 fn describe(code: i64) -> &'static str {
     match code {
-        0 => "Clear",
-        1 | 2 => "Partly cloudy",
-        3 => "Cloudy",
-        45 | 48 => "Fog",
-        51..=67 => "Rain",
-        71..=77 => "Snow",
-        80..=82 => "Showers",
-        95.. => "Storm",
+        0 => later("Clear"),
+        1 | 2 => later("Partly cloudy"),
+        3 => later("Cloudy"),
+        45 | 48 => later("Fog"),
+        51..=67 => later("Rain"),
+        71..=77 => later("Snow"),
+        80..=82 => later("Showers"),
+        95.. => later("Storm"),
         _ => "",
     }
 }

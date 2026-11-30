@@ -1,3 +1,4 @@
+use crate::i18n::{t, tn, ts};
 use crate::anim::{Anim, EASE_GROW, EASE_IN, EASE_OUT};
 use crate::look::Look;
 use crate::draw::{decoded, Draw, Glass, Style};
@@ -167,7 +168,7 @@ fn send_waiting_backlight(only: Option<u64>) {
     if let Some(level) = level {
         tvcontrols::set_backlight(level, |done| {
             if done.is_err() {
-                toast_later("Couldn't change the backlight");
+                toast_later(t("Couldn't change the backlight"));
             }
         });
     }
@@ -214,19 +215,19 @@ fn cell_index(grid: Grid, cell: Cell) -> usize {
 
 fn cell_label(cell: Cell) -> &'static str {
     match cell {
-        Cell::Sound => "Sound",
-        Cell::Picture => "Picture",
-        Cell::Clock => "Clock",
-        Cell::Sleep => "Sleep",
-        Cell::Art => "Screensaver",
-        Cell::ScreenOff => "Screen off",
-        Cell::Settings => "All settings",
-        Cell::Backlight => "Backlight",
-        Cell::Eye => "Eye Comfort",
-        Cell::Restart => "Restart",
-        Cell::Lights => "Living room lights",
-        Cell::Speaker => "Speaker",
-        Cell::Play => "Play",
+        Cell::Sound => t("Sound"),
+        Cell::Picture => t("Picture"),
+        Cell::Clock => t("Clock"),
+        Cell::Sleep => t("Sleep"),
+        Cell::Art => t("Screensaver"),
+        Cell::ScreenOff => t("Screen off"),
+        Cell::Settings => t("All settings"),
+        Cell::Backlight => t("Backlight"),
+        Cell::Eye => t("Eye Comfort"),
+        Cell::Restart => t("Restart"),
+        Cell::Lights => t("Living room lights"),
+        Cell::Speaker => t("Speaker"),
+        Cell::Play => t("Play"),
     }
 }
 
@@ -251,9 +252,9 @@ fn list_glyph(cell: Cell) -> &'static str {
 
 fn clock_label(format: &str) -> &'static str {
     match format {
-        "12h" => "12-hour",
-        "24h" => "24-hour",
-        _ => "Auto",
+        "12h" => t("12-hour"),
+        "24h" => t("24-hour"),
+        _ => t("Auto"),
     }
 }
 
@@ -423,7 +424,7 @@ impl ControlCenter {
                         }
                         crate::wake();
                     }
-                    Err(_) => toast_later("Could not read the inputs"),
+                    Err(_) => toast_later(t("Could not read the inputs")),
                 });
             }
         }
@@ -610,7 +611,7 @@ impl ControlCenter {
                 tvcontrols::set_eye_comfort(on, move |done| {
                     if done.is_err() {
                         tvcontrols::patch(|c| c.eye_comfort = !on);
-                        toast_later("Couldn't change Eye Comfort");
+                        toast_later(t("Couldn't change Eye Comfort"));
                     }
                 });
                 Outcome::Stay
@@ -624,7 +625,7 @@ impl ControlCenter {
             Cell::ScreenOff => {
                 tvcontrols::screen_off(|done| {
                     if done.is_err() {
-                        toast_later("Couldn't turn the screen off (it needs the Homebrew Channel)");
+                        toast_later(t("Couldn't turn the screen off (it needs the Homebrew Channel)"));
                     }
                 });
                 Outcome::Close
@@ -645,7 +646,7 @@ impl ControlCenter {
             Cell::Restart => {
                 crate::root::reboot(|done| {
                     if done.is_err() {
-                        toast_later("Couldn't restart the TV (it needs the Homebrew Channel)");
+                        toast_later(t("Couldn't restart the TV (it needs the Homebrew Channel)"));
                     }
                 });
                 Outcome::Close
@@ -699,7 +700,7 @@ impl ControlCenter {
                 tvcontrols::set_sound_mode(&value, move |done| {
                     if done.is_err() {
                         tvcontrols::patch(|c| c.sound = before);
-                        toast_later("This TV didn't accept that sound mode");
+                        toast_later(t("This TV didn't accept that sound mode"));
                     }
                 });
                 Outcome::Stay
@@ -708,7 +709,7 @@ impl ControlCenter {
                 tvcontrols::patch(|c| c.picture = value.clone());
                 tvcontrols::set_picture_mode(&value, |done| match done {
                     Ok(()) => tvcontrols::read_backlight(),
-                    Err(_) => toast_later("Couldn't change the picture mode"),
+                    Err(_) => toast_later(t("Couldn't change the picture mode")),
                 });
                 Outcome::Stay
             }
@@ -718,7 +719,7 @@ impl ControlCenter {
                 tvcontrols::set_sleep_timer(&value, move |done| {
                     if done.is_err() {
                         tvcontrols::patch(|c| c.sleep = before);
-                        toast_later("Couldn't set the sleep timer");
+                        toast_later(t("Couldn't set the sleep timer"));
                     }
                 });
                 Outcome::Stay
@@ -893,18 +894,18 @@ impl ControlCenter {
             return None;
         }
         match cell_at(self.grid, self.row, self.x).0 {
-            Cell::Restart if self.restart_asked => Some("Press OK again".to_string()),
-            Cell::Eye => Some(format!("Eye Comfort: {}", if values.eye_comfort { "On" } else { "Off" })),
+            Cell::Restart if self.restart_asked => Some(t("Press OK again").to_string()),
+            Cell::Eye => Some(ts("Eye Comfort: %s", if values.eye_comfort { t("On") } else { t("Off") })),
             cell @ (Cell::Settings | Cell::Art | Cell::ScreenOff | Cell::Restart) => Some(cell_label(cell).to_string()),
             Cell::Lights => self.home.as_ref().map(|h| match h.plugs {
-                (count, on) if on > 0 => format!("Living room lights: On ({on}/{count})"),
-                _ => "Living room lights: Off".to_string(),
+                (count, on) if on > 0 => ts("Living room lights: On (%s)", &format!("{on}/{count}")),
+                _ => t("Living room lights: Off").to_string(),
             }),
-            Cell::Speaker => self.home.as_ref().and_then(|h| h.speaker.as_ref().map(|sp| format!("{}: volume {}", sp.name, sp.volume))),
+            Cell::Speaker => self.home.as_ref().and_then(|h| h.speaker.as_ref().map(|sp| format!("{}: {}", sp.name, tn("volume {n}", sp.volume)))),
             Cell::Play => self.home.as_ref().and_then(|h| h.speaker.as_ref().map(|sp| match (h.playing(), [sp.title.as_deref(), sp.artist.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" – ")) {
                 (true, now) if !now.is_empty() => format!("{}: {now}", sp.name),
-                (true, _) => format!("{}: Playing", sp.name),
-                _ => format!("{}: Paused", sp.name),
+                (true, _) => format!("{}: {}", sp.name, t("Playing")),
+                _ => format!("{}: {}", sp.name, t("Paused")),
             })),
             _ => None,
         }
@@ -1011,7 +1012,7 @@ impl ControlCenter {
         let (grown, grow_alpha) = self.grown(INPUTS_BUTTON, now, &d.look);
         let (left, top) = (DESIGN_W - self.corner.0 - INPUTS_W, self.corner.1);
         if shown.is_empty() {
-            if let Some(text) = d.text("No inputs selected: add some in Settings > Sources", &CAPTION) {
+            if let Some(text) = d.text(t("No inputs selected: add some in Settings > Sources"), &CAPTION) {
                 let (cx, cy) = grown.at(left + INPUTS_W / 2.0, top + CAPTION_H / 2.0);
                 text.draw_scaled(d, cx - text.advance * grown.s / 2.0, cy + 8.0 * grown.s, grown.s, grow_alpha);
             }

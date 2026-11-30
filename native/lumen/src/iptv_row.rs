@@ -24,6 +24,7 @@
 // Times are Unix seconds (UTC). A channel without a good id or name is left out; a logo address that is not plain http(s), or carries a
 // token (api_key, ApiKey, X-Emby-Token, X-MediaBrowser-Token, token), is dropped; a programme without a title, or whose times are not
 // whole seconds with start < end and at most a day long, is dropped. A file of another version is not read.
+use crate::i18n::t;
 use crate::home::{LiveShown, GUIDE_TILE};
 use crate::livetv::{self, Programme};
 use crate::{bus, note, post, store, App, APP_ID, LAUNCH};
@@ -130,7 +131,7 @@ pub fn guide_on_web(aerial_channels: usize) -> bool {
 
 /// The row's tiles: the Guide first, then the channels with what is on at `t`
 pub fn shown(channels: &[Channel], logos: &HashMap<String, String>, t: u64) -> Vec<LiveShown> {
-    let guide = LiveShown { id: GUIDE_TILE.to_string(), number: String::new(), name: "Guide".to_string(), logo: None, now: None, next: None, loading: false };
+    let guide = LiveShown { id: GUIDE_TILE.to_string(), number: String::new(), name: crate::i18n::t("Guide").to_string(), logo: None, now: None, next: None, loading: false };
     std::iter::once(guide)
         .chain(channels.iter().map(|c| {
             let on = livetv::now_next_at(Some(&c.on), t);
@@ -161,7 +162,7 @@ fn launch_web(params: Value, what: String) {
     bus::call(LAUNCH, json!({"id": WEB_LUMEN, "params": params}), 6000, move |reply| {
         if let Err(why) = reply {
             note!("iptv: {}: {}", what, why);
-            crate::toast("Lumen did not open".to_string(), true);
+            crate::toast(t("Lumen did not open").to_string(), true);
         }
     });
 }
