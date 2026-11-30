@@ -369,6 +369,36 @@ a person page has no photo or biography line (`Page` has neither: an API change 
 the TV itself (the web keeps `lib/ratings.ts`), only through the plugins' `rated` and the next record read. Host shots: `films-page`,
 `films-rate`, `films-seasons`, `films-quality`, `films-form`, `films-form-keyboard`, `films-choice`.
 
+**I1 done (2026-11-30, branch `native/films-i1`).** `src/films/route.rs` decides where Films & series and a play go, from two settings of
+Settings > Films & series (`settings_films.rs`, the store's `films.json`, both **Web Lumen by default**, so nothing changes until the
+owner flips them): **Open Films & series in** (new, key `filmsIn`) and **Play in** (N1's `playIn`). Open Films & series in = Lumen Native:
+the home's Films & series tile opens native Films; the launch `{"view":"films"}` opens it and `{"view":"tonight"}` opens « Ce soir ? »
+(no longer behind the dev build). Play in = Lumen Native: OK on a Resume tile opens the native player at the tile's `ticks`; Play or
+Resume in native Films (and OK on a « Ce soir ? » card) opens it over the screen, Back returning to the screen; the launch
+`{"play":{"id","ticks"}}` opens it at `ticks` (the web's rule: `startAt = ticks`). Set to web, the tile and Resume OK send what they
+sent before (the same payloads, the same toasts); a `{"view":"films"}`, `{"view":"tonight"}` or `{"play"}` launch reaching Lumen Native
+is passed on to the web Lumen with its `from`, else `from` = this app, so the web's Back comes here (nothing sends these to Lumen Native
+today: see below). **Back to `from`:** a launch's `from` (an app id, not this app or one of its side apps) is kept; when native Films
+closes with Back, or the player closes (Back, the stop key, the end) with no Films under it, that app is launched again; no `from`, the
+native home stays. Any other launch (Home, a view) forgets it. A bad `play` (not 32 lower-case hex, no whole `ticks`) is not taken and
+falls through to the views, which ignore it. The player's own fallback (nothing plays it here: the web Lumen with `{"play"}`) is P1's,
+unchanged. The dev view `{"view":"films-native"}` still opens native Films whatever the setting. Hooks: `main.rs` (the `films_from`
+field, `films_launched` before the views on a relaunch and a cold start, the tile's action, the shot word `natively`), `resume.rs`
+(`play_resume` calls the route), `films/screen.rs` (Play and Back), `player/mod.rs` (Back to `from` after a close). Host shots
+(`LUMEN_FILMS_TILE=1 host-shot.sh out.png natively down down down right right ok`, which puts the tile in the fixture's `appIds`):
+`native/lumen/shots/films-from-tile.png` (home → the tile → native Films; posters not yet loaded when the shot is taken),
+`player-from-resume.png` (`natively down down down down ok`: Resume OK → the native player, the host's fake media). `cargo test`
+covers each decision (`films::route::tests`).
+
+**To route the remote's keys to Lumen Native (the owner's call, not done):** today `tools/tv/remote-binds.json` has
+`"DISNEYPLUS": "web:tonight"` and `tools/tv/home-switch.sh` keeps `WEB_VIEWS="guide tonight films play live"` on the web Lumen when Home
+moves to native. Once Open Films & series in = Lumen Native has been seen working: set `"DISNEYPLUS": "lumen:tonight"` (the Lumen
+`_lumen` names, the home one) and apply it with `python3 tools/tv/remote.py` as usual; drop `tonight` and `films` from `WEB_VIEWS` in
+`home-switch.sh` (and `play` once Play in = Lumen Native is verified; `guide` and `live` stay web). Ciné Pierro's « Sur la TV »
+(`lumen-play.sh`, private repo) would send `{"play":…}` to `com.samrenfrew.lumen.native` instead of the web id. With either setting left
+on web, those launches still end in the web Lumen (passed on), so the key change is safe on its own. `watch.sh` needs no change (it sends
+neither `films`, `tonight` nor `play`).
+
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**
   - agent A: spike 0, then P1;
@@ -393,6 +423,7 @@ the TV itself (the web keeps `lib/ratings.ts`), only through the plugins' `rated
 ## 4. The transition: what stays web, and when the web goes
 
 - **Until I1:** nothing changes for Pierre. The Films tile and Resume OK open the web Lumen (`films.rs`, `resume.rs`).
+- **I1 built (2026-11-30):** both settings exist, default web, so still nothing changes until they are flipped (I1 paragraph above).
 - **After P1 + I1 (first useful step):** Resume OK plays in the native player; Back returns to the native home.
   - Setting `Play in: Lumen Native / web Lumen` (default native once verified).
   - On a load failure or no picture after 10 s, the native player launches the web Lumen with `{"play":{id,ticks}}`. That is the fallback, as the web falls back to the Jellyfin app.
