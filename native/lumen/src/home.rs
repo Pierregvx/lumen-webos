@@ -1621,7 +1621,6 @@ impl Home {
         if hours.is_empty() {
             return;
         }
-        let width = hours.len() as f32 * (CAST_COL + CAST_GAP) - CAST_GAP;
         let top = CAST_BOTTOM - 103.8;
         for (i, hour) in hours.iter().enumerate() {
             let centre = ROWS_EDGE + i as f32 * (CAST_COL + CAST_GAP) + CAST_COL / 2.0;
