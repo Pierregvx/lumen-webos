@@ -36,8 +36,6 @@ const MAX_FAILURES: u32 = 3;
 const WORKERS: usize = 4;
 const WORKER_STACK: usize = 512 * 1024;
 const SWITCHES_FILE: &str = "plugins.json";
-/// the Jellyfin sign-in the web Lumen shares (lot F2 copies it into the store from /var/lib/homehook/)
-const JELLYFIN_FILE: &str = "jellyfin.json";
 
 /// What became of a call.
 pub enum Outcome<T> {
@@ -552,7 +550,8 @@ impl Host for LumenHost {
     }
 
     fn jellyfin(&self) -> Option<Jellyfin> {
-        jellyfin_of(&crate::store::read(JELLYFIN_FILE)?)
+        // the web Lumen's, as jellyfin.rs copies it
+        crate::jellyfin::sign_in()
     }
 
     fn toast(&self, _plugin: &str, text: &str, error: bool) {
@@ -584,22 +583,6 @@ fn read_store(plugin: &str) -> serde_json::Map<String, Value> {
 /// A plugin's word in `lang`, or the word itself.
 fn translate(strings: Strings, lang: &str, text: &str) -> String {
     strings.iter().find(|(l, from, _)| *l == lang && *from == text).map_or(text, |(_, _, to)| to).to_string()
-}
-
-/// The web Lumen's Jellyfin sign-in ({url, userId, token, deviceId, device?}); none when a part is missing or odd.
-fn jellyfin_of(text: &str) -> Option<Jellyfin> {
-    let v: Value = serde_json::from_str(text).ok()?;
-    let field = |name: &str| v[name].as_str().map(str::to_string);
-    let plain = |s: &str| !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
-    let j = Jellyfin {
-        url: field("url")?.trim_end_matches('/').to_string(),
-        user_id: field("userId")?,
-        token: field("token")?,
-        device_id: field("deviceId")?,
-        device: field("device").unwrap_or_default(),
-    };
-    let url_ok = (j.url.starts_with("http://") || j.url.starts_with("https://")) && j.url.len() <= 256 && j.url.bytes().all(|b| b > b' ' && b < 0x7f);
-    (url_ok && plain(&j.user_id) && plain(&j.token) && plain(&j.device_id)).then_some(j)
 }
 
 // ---------- HTTP for plugins ----------
@@ -885,15 +868,6 @@ mod tests {
         assert_eq!(translate(strings, "fr", "Watch later"), "À voir plus tard");
         assert_eq!(translate(strings, "en", "Watch later"), "Watch later");
         assert_eq!(translate(strings, "fr", "Rate"), "Rate");
-    }
-
-    #[test]
-    fn the_shared_jellyfin_sign_in() {
-        let j = jellyfin_of(r#"{"url":"http://jellyfin.example:8096/","userId":"u1","token":"abc123","deviceId":"lumen-1"}"#).unwrap();
-        assert_eq!((j.url.as_str(), j.token.as_str(), j.device.as_str()), ("http://jellyfin.example:8096", "abc123", ""));
-        assert_eq!(jellyfin_of(r#"{"url":"http://jellyfin.example:8096","userId":"u1","token":"a\"b","deviceId":"d"}"#), None);
-        assert_eq!(jellyfin_of(r#"{"url":"ftp://x","userId":"u1","token":"t","deviceId":"d"}"#), None);
-        assert_eq!(jellyfin_of("{}"), None);
     }
 
     /// One HTTP exchange on a port of this machine: what came in, and the answer given.

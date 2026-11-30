@@ -22,6 +22,7 @@ mod live;
 mod livetv;
 mod inputs;
 mod iptv_row;
+mod jellyfin;
 mod look;
 mod picker;
 mod preview;
@@ -466,6 +467,7 @@ impl App {
         self.read_open_apps();
         home_assistant::refresh();
         self.read_resume();
+        jellyfin::refresh(self.on_its_own());
         self.read_iptv_row();
     }
 
@@ -1163,6 +1165,7 @@ impl App {
                 self.redraw = true;
                 self.read_open_apps();
                 self.read_resume();
+                jellyfin::refresh(self.on_its_own());
                 self.read_iptv_row();
                 self.copy_settings();
                 self.read_inputs();
