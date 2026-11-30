@@ -125,3 +125,46 @@ Then at a normal scrolling pace, one key every 450 ms, with a 45 s rest before e
 | Full guide Down: main thread | 254 ms | 90 ms | 163 ms |
 
 A 600 ms dwell scrolls like no preview at all. It is now the default (`previewTiming.dwell` in `LivePreview.tsx`).
+## The Resume row and the rows' Up and Down (2026-11-11)
+
+Measured with `walk.mjs rows` (22 keys at 380 ms) on the plugin build, a still wallpaper, the owner at home.
+
+- The Resume row's picture (`home__backdrop`) changed 250 ms after the focus stopped, so at a normal pace it loaded on almost every move:
+  a new 1280 px picture, its decode and a full-screen fade. Each Right along the row cost about 300 to 380 ms of GPU raster with it and 90
+  to 130 ms without it (the picture hidden by `LIVECSS`), and two moves showed their first frame 180 and 263 ms after the key.
+- Now it waits 700 ms after the focus stops and is decoded before it shows (`Home.tsx`, `BACKDROP_AFTER_MS`). Same walk: style and layout
+  478 → 266 ms, paint 568 → 353 ms, layerize 419 → 242 ms, the worst gap 900 → 600 ms, key to screen p90 140 → 100 ms. One sample each.
+- Unchanged, and now the largest cost: **Up and Down between rows**, about 300 to 600 ms of GPU raster per press (keys 12, 13, 21, 22 of
+  the walk, with or without the picture). `tools/tv/perf/rows-updown.mjs` (updown.mjs's twin, between the Resume row and the Live TV row;
+  `LMAP=1 CATS=cc,disabled-by-default-cc.debug`, then `raster-tiles.mjs`) shows what rasters: on Down, three full-screen layers of 10
+  tiles each plus a row's strip (16 tiles); on Up, the new `home__backdrop` (20 tiles) and three full-screen layers again.
+- Tried and dropped: keeping the picture's layer always mounted (two pictures, opacity only, `will-change: opacity`). Up went from 122 to
+  40 tiles, but the always-there full-screen layers cost every frame: the walk's raster rose from 3.2 to 4.9 s and the apps row fell from
+  13-15 to 6 frames per key. Back to the picture mounted only when it shows.
+- On Down into the Live TV row, two full-screen layers (no DOM node in the layer map) rastered 10 to 13 tiles each, with
+  `.home__backdrop`, `.lowerveil` or `.dockdim` hidden alike: explained on 2026-11-12 below (`--lower-shift`).
+- The dock (glass bar) moves at about 6 frames per 320 ms (19 fps), with a GPU draw of 16.7 ms a frame: the live blur, as above.
+
+### Found 2026-11-12: `--lower-shift` was repainting the whole home screen
+
+- Each Up or Down sets `--lower-shift` on `.rows` (`Home.tsx`), the distance the stack slides. A custom property is inherited, so every
+  tile, text and the glass bar under `.rows` got a new computed style and Chrome repainted them all, even though none of them reads it. The
+  glass bar alone (`.rows > .row:first-child::before`, 1882x356, 16 tiles) was about half of it: hidden live, raster fell from 540 to
+  250 ms. Not the cause, each tried live with the same 540 ms: the Resume row's picture, the slide's transition, `will-change` on
+  `.rows`, a fixed shift (so nothing moved).
+- Fix: `@property --lower-shift { inherits: false; ... }` in `theme/home.css`, so only `.rows` sees the value (Chrome 85 and later;
+  an older Chrome ignores the rule and behaves as before).
+- How it was found: a MutationObserver during one Down listed what changes (the two rows' and tiles' focus classes, the picture, and
+  `.rows`' style attribute); the trace category `disabled-by-default-blink.invalidation` gives each paint invalidation with its object
+  and reason (`InvalidateDisplayItemClient`, reason `subtree`).
+- Measured on the TV, `rows-updown.mjs` between Resume and Live TV, median per key, two runs after (Lumen just installed, then warm):
+
+  | | Before | After | After, warm |
+  |---|---|---|---|
+  | Down: GPU raster | 497 ms | 188 ms | 239 ms |
+  | Up: GPU raster | 477 ms | 137 ms | 176 ms |
+  | Frames in the slide (Down / Up) | 5 / 7 | 28 / 32 | 23 / 28 |
+  | Right, Left along the row (`DIRS=rl`) | 113, 124 ms | 179, 175 ms | 203, 193 ms |
+
+  The slide now runs at about 4 times the frames. A move along the row measured higher after than before (the same code for it):
+  run-to-run spread on this TV is large, so compare runs made in one sitting. The owner felt Up and Down smoother, live, before the build.

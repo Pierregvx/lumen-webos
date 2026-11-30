@@ -96,8 +96,8 @@ If you use [LG Input Hook](https://github.com/Simon34545/lginputhook), you can m
 
 Lumen Native has a new app id, `com.samrenfrew.lumen.native`, so it installs beside the web Lumen and never replaces it through a Channel update.
 
-- **Your settings come with you.** Both apps read the same settings file, so your apps, wallpaper, Immich server and brightness schedule are there on the first launch.
-- **Remove the old one when you are happy.** Settings > Home and Power shows an "Old Lumen" row while the web Lumen or its side apps are installed. Remove points the Home button and power-on at Lumen Native first, then uninstalls the old apps. If the TV still opens the old one at power-on, they go at the next restart.
+Use LG Input Hook to map the Home button to the app `com.samrenfrew.lumen`.
+To open Control Center from any app with the remote's settings button, map that button (code 139 on an LG 43UT91006LA) to the same app with the parameters `{"view":"controls"}`. LG's quick settings menu then no longer opens from the remote.
 
 ## The old web Lumen
 
