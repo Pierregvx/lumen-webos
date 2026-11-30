@@ -41,16 +41,18 @@ Lumen is signed in to), `store` (its own storage) and `t` (Lumen's translation).
 | Hook | Where Lumen uses it | Shape |
 |---|---|---|
 | `catalog()` | Films & series: Discover, search, a title's record, the pages (a platform, a person, a tile), requests, the home screen's requests row and its new seasons. The first plugin that gives one replaces Lumen's own Seerr calls. A request may carry `RequestOptions` (the picture, « Right now »): a catalog with `requestOffer` gets the request panel's pictures, and `requestFacts` fills in each one's sources as they come. | `CatalogSource` |
-| `library()` | Films & series' library: the home screen's Resume row and the Library tab's Recently added, Films and Series. The first plugin that gives one is read before Jellyfin; when its read fails, Lumen reads Jellyfin itself. Its items are Lumen's own `MediaItem`s with Jellyfin's ids, so a title opens and plays as before; the genre rows, a series' episodes and the play stay Jellyfin's. | `LibrarySource` |
+| `library()` | Films & series' library: the home screen's Resume row and the Library tab's Not watched yet (`unwatched`, optional), Recently added, Films and Series. The first plugin that gives one is read before Jellyfin; when its read fails, Lumen reads Jellyfin itself. Its items are Lumen's own `MediaItem`s with Jellyfin's ids, so a title opens and plays as before; the genre rows, a series' episodes and the play stay Jellyfin's. Its `rows()` (optional) gives rows of titles drawn under Resume, as Discover's. | `LibrarySource` |
 | `choices()` | The player: where the subtitle choice and timing are kept (Lumen keeps its own copy too, used when the plugin fails). | `ChoiceStore` |
 | `subtitles()` | The player: a subtitle that may still be on its way, taken out of a big file as it plays. `load(itemId, mediaSourceId, index)` gives the cues so far (`{state, until, vtt}`); the player asks again every 15 s until `ready`, shows « Downloading subtitles… » while nothing is out or the film is past `until`, and fetches Jellyfin's track itself when the plugin gives none (null) or fails. | `SubtitleSource` |
 | `titleActions(title)` | Films & series: buttons after Lumen's own on the title in focus. Each returns an `ActionResult`: a toast or an error, a page, a form (`FormPanel`), a short list (`ChoicePanel`), or « read the title again ». | `TitleAction[]` |
 | `rated(title, score)` | A score was given with Rate. | |
 
 What a catalog's titles may carry, which Lumen draws: `mine` (the person's score: « ★ 8 » on the poster, « ★ Already rated : 8 / 10 » on
-the title), `release` (a date on the poster, « Out on … »), `later`, `reason` (For you's line). Its rows may hold `tiles` (a genre) that
+the title), `release` (a date on the poster, « Out on … »), `later`, `reason` (For you's line), `logoUrl` (the title's lettering, in place
+of its name in the large picture). `quality` (the picture and sound: « 4K · Dolby Vision · Atmos · VF » under the facts, « 4K » on the poster). A library's items may carry
+`logoUrl` and `quality` too, or `logoOf` (the Jellyfin item whose Logo Lumen draws). Its rows may hold `tiles` (a genre) that
 open a `Page`; a page may have one button for some of its titles (`PageAction`, « Request the missing ones »). `chips()` gives chips under a
-title's facts (a series' seasons).
+title's facts (a series' seasons). `scores()` gives the other sites' scores (`Score`: a short name, a value out of 5, 10 or 100), written in the facts' line.
 
 Hooks not there yet, added when a plugin needs them (each is a few lines in the screen that has the place): home screen rows, a Control
 Center row, a screen of its own, a play source, a wallpaper source.

@@ -63,6 +63,13 @@ server made from the contract's examples, built in from the draft folder; not on
       kept). Settings > Home and Power shows "Lumen Native" when the scripts point at it, and OK there leaves it alone. Tested in Node
       (`app/test/native-bridge.test.mjs`) only. Check: OK on a native Live TV tile, Back; a tile moved in Lumen Native survives a setting
       changed here, and the other way round; `cat /var/lib/homehook/livetv-row.json` has the row, no `api_key`.
+- [ ] Films & series takes up Ciné Pierro's page (2026-11-29, branch `web/films-from-cine`, plugin branch `tv/films-from-cine` in
+      cine-pierro) **(verify)**: « Reste 97 min · fin à 22 h 00 » on a title begun and « fin à » in the player's bar; the title's
+      lettering in place of its name (fades in, name when none); « Tes séries reviennent » and « Pas encore vus » under Resume in the
+      Library; « 4K · Dolby Vision · Atmos · VF » under the facts and « 4K » on posters; « IMDb 8,6 · RT 95 % · Lb 4,3 » in the facts' line;
+      « Pour tes goûts » rows before Trending. Seen only in a headless Chrome against a fake Jellyfin (no plugin). Check on the TV: the
+      lettering loads from Jellyfin (episodes: their series'), nothing under it moves, the buttons stay clear of the rows; the plugin parts
+      with the real server.
 - [ ] The Source button opens Lumen's Inputs panel (2026-11-29, branch `claude/remote-keys`, `docs/remote.md`) **(verify)**: on the TV
       since 2026-11-29 22:00, bound with `tools/tv/remote.py apply --label source-inputs`. The installed build is the Mac's
       `tv-1128-seek-pictures`, which lacks the branch, so a stopgap script was added to it from the NAS: `assets/source-inputs.js`, loaded

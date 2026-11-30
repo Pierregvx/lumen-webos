@@ -2,6 +2,7 @@
 // (docs/research/films-series-spikes.md), so it is called straight from the page with its API key. Requests are made with that key (the admin's).
 import {readCache, writeCache} from './boot';
 import {loggedFetch} from './log';
+import type {MediaQuality} from './jellyfin';
 
 export interface SeerrServer { url: string; key: string }
 export type Availability = 'none' | 'requested' | 'downloading' | 'available';
@@ -41,6 +42,10 @@ export interface SeerrTitle {
 	/** a library title's Jellyfin id */
 	jellyfinId?: string;
 	minutes?: number;
+	/** the title's lettering (a PNG with no background), a whole address: drawn in place of its name in the large picture */
+	logoUrl?: string;
+	/** what is here: its picture and sound (« 4K · Dolby Vision · Atmos · VF ») */
+	quality?: MediaQuality;
 }
 
 /** A person in the cast: their TMDB id, which opens their page, and TMDB's w185 photo (2:3, as a poster). `job` is set for who made the title. */

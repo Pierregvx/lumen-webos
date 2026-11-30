@@ -94,6 +94,9 @@ export type PageRef = {kind: 'platform'; id: string} | {kind: 'person'; person: 
 /** a page over the tabs: rows, and optionally one button for some of its titles (« Request the missing ones ») */
 export interface Page { name: string; logo?: string; rows: Row[]; action?: PageAction }
 export interface PageAction { label: string; applies: (t: SeerrTitle) => boolean; run: () => Promise<ActionResult> }
+/** a score from another site (IMDb, Rotten Tomatoes' Tomatometer, Letterboxd): its short name and its value out of `of`; Lumen writes it
+ *  in the facts' line, « IMDb 8,6 · RT 95 % · Lb 4,3 », in the TV's language */
+export interface Score { label: string; value: number; of: 5 | 10 | 100 }
 /** a chip under a title's facts (a season's state) */
 export interface Chip { text: string; tone?: 'ok' | 'busy' | 'asked' | 'none' }
 
@@ -107,6 +110,8 @@ export interface CatalogSource {
 	title: (t: TitleRef) => Promise<SeerrTitle>;
 	/** chips under the title (a series' seasons), once its record is read */
 	chips?: (t: TitleRef, record: SeerrTitle) => Promise<Chip[]>;
+	/** the scores from other sites, once its record is read (three at most are drawn) */
+	scores?: (t: TitleRef, record: SeerrTitle) => Promise<Score[]>;
 	page: (ref: PageRef) => Promise<Page>;
 	/** Discover's row of platforms */
 	platforms: () => Promise<Tile[]>;
@@ -123,11 +128,17 @@ export interface CatalogSource {
 
 /** The library's rows as Lumen's own Jellyfin items (their ids are Jellyfin's, so a title opens and plays as before; images are drawn from
  *  `primaryOf` / `backdropOf` with the Jellyfin server Lumen is signed in to). */
-export interface LibraryRows { resume: MediaItem[]; latest: MediaItem[]; movies: MediaItem[]; series: MediaItem[] }
+export interface LibraryRows {
+	resume: MediaItem[]; latest: MediaItem[]; movies: MediaItem[]; series: MediaItem[];
+	/** « Not watched yet »: what is here and the person never began, the latest added first; absent, Lumen works it out from Jellyfin */
+	unwatched?: MediaItem[];
+}
 export interface LibrarySource {
 	read: () => Promise<LibraryRows>;
 	/** « Ce soir ? » (the remote's Disney+ button, {"view":"tonight"}): a few titles to watch now, drawn afresh at each call */
 	tonight?: () => Promise<MediaItem[]>;
+	/** rows of titles under Resume in the Library tab (« Your series coming back »), as Discover's; a failure leaves them out */
+	rows?: () => Promise<Row[]>;
 }
 /** the picture a request is made in: the best that comes, or a resolution */
 export type RequestQuality = 'best' | '2160p' | '1080p' | '720p';

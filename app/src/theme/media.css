@@ -32,7 +32,14 @@
 /* a platform's logo above the title in focus: one height, its width from its shape */
 .media__logo { display: block; height: 56px; max-width: 360px; margin-bottom: 18px; object-fit: contain; object-position: left center; }
 .media__title { margin: 0; font-size: 80px; font-weight: 700; line-height: 1.02; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the title's lettering in place of its name: one height whatever its shape, so the facts under it do not move when it loads; it fades
+   in once loaded (opacity only), and the overview is two lines then (Media.tsx) */
+.media__title--logo { height: 120px; }
+.media__wordmark { display: block; height: 100%; width: auto; max-width: 640px; object-fit: contain; object-position: left bottom; opacity: 0; transition: opacity var(--dur-media-hero) ease-out; }
+.media__wordmark--in { opacity: 1; }
 .media__meta { margin-top: 14px; font-size: 26px; font-weight: 500; opacity: 0.85; }
+/* its picture and sound, under the facts: « 4K · Dolby Vision · Atmos · VF » */
+.media__tech { margin-top: 6px; font-size: 24px; font-weight: 600; opacity: 0.8; }
 .media__overview {
 	margin: 16px 0 0; font-size: var(--text-body); line-height: 1.4; opacity: 0.85;
 	display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
@@ -89,6 +96,7 @@
 .media-field--focused .media-field__input { color: var(--media-focus-ink); }
 .screen--media-search .media__info { top: 250px; }
 .screen--media-search .media__title { font-size: 56px; }
+.screen--media-search .media__title--logo { height: 84px; }
 .screen--media-search .media__overview { -webkit-line-clamp: 2; }
 
 /* requesting a series: which seasons, over a dark veil, in Settings' row style */
@@ -131,6 +139,8 @@
 /* the score already given: « ★ 8 » in a poster's bottom right corner, and « ★ Already rated : 8 / 10 » under the facts */
 .poster__mine { position: absolute; right: 10px; bottom: 10px; padding: 3px 10px; border-radius: var(--radius-capsule); background: var(--media-mine-bg); color: var(--media-mine); font-size: var(--text-small); font-weight: 700; }
 .poster__quiet ~ .poster__mine { bottom: 44px; }
+/* what is here in 4K: said in the top left corner, on a plain dark ground (no blur), readable from the sofa */
+.poster__quality { position: absolute; left: 10px; top: 10px; padding: 3px 10px; border-radius: var(--radius-capsule); background: var(--media-mine-bg); font-size: var(--text-small); font-weight: 700; }
 /* a title not out yet: its date in the bottom left corner */
 .poster__date { position: absolute; left: 10px; bottom: 10px; padding: 3px 10px; border-radius: var(--radius-capsule); background: var(--media-mine-bg); font-size: var(--text-small); font-weight: 700; }
 /* a tile (a genre): its picture under a tint, its name at its foot */

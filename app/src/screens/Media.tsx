@@ -15,7 +15,7 @@
 // rows may hold tiles (a genre) that open a page. Plugins add buttons to a title; what a button does comes back as a toast, a page, a form
 // or a short list, which this screen draws.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'preact/hooks';
-import {t as tr} from '../lib/i18n';
+import {langLocale, t as tr} from '../lib/i18n';
 import {useKeys, clamp, type NavKey} from '../hooks/useKeys';
 import {useRealPointer} from '../hooks/useRealPointer';
 import {useOkPress} from '../hooks/useOkPress';
@@ -25,7 +25,7 @@ import {RequestPanel} from '../components/RequestPanel';
 import {QualityPanel} from '../components/QualityPanel';
 import {RatePanel} from '../components/RatePanel';
 import {rate, ratings} from '../lib/ratings';
-import {byGenre, byType, findByTmdb, genres, imageUrl, latest, search as searchJellyfin, type JellyfinServer, type MediaItem} from '../lib/jellyfin';
+import {byGenre, byType, findByTmdb, genres, imageUrl, latest, posterQuality, qualityLine, search as searchJellyfin, unwatched, type JellyfinServer, type MediaItem, type MediaQuality} from '../lib/jellyfin';
 import {categories, details, discover, personTitles, platformTitles, PLATFORMS, request, searchSeerr, type Availability, type Platform, type SeerrPerson, type SeerrServer, type SeerrTitle} from '../lib/seerr';
 import {openTrailer} from '../lib/play';
 import {launchApp} from '../lib/launch';
@@ -33,8 +33,10 @@ import {SYSTEM_APP} from '../config/constants';
 import type {MediaState} from '../hooks/useMedia';
 import {cachedPicks, markPickRequested, picks as aiPicks, recoServer, sendRatings} from '../lib/recos';
 import {catalog as pluginCatalog, catalogName, library as pluginLibrary, plugins, usePlugins} from '../plugins';
-import type {ActionResult, Chip, ChoiceSpec, FormSpec, Page, PageAction, PageRef, RequestFacts, RequestOffer, RequestOptions, Row, Tile, TitleRef} from '../plugins/api';
+import type {ActionResult, Chip, ChoiceSpec, Score, FormSpec, Page, PageAction, PageRef, RequestFacts, RequestOffer, RequestOptions, Row, Tile, TitleRef} from '../plugins/api';
 import {ChoicePanel} from '../components/ChoicePanel';
+import {leftLine} from '../lib/left';
+import {onMinute} from '../lib/minute';
 import {FormPanel} from '../components/FormPanel';
 
 export type MediaTab = 'library' | 'discover' | 'search';
@@ -42,6 +44,10 @@ export type MediaTab = 'library' | 'discover' | 'search';
 /** a title on a row: from the library (jf) or from Seerr (sr) */
 interface Entry {
 	key: string; title: string; reason?: string; posterUrl?: string; backdropUrl?: string; year?: number; minutes?: number; genres: string[]; rating?: number; overview?: string;
+	/** the title's lettering, drawn in place of its name in the large picture */
+	logoUrl?: string;
+	/** what is here: its picture and sound */
+	quality?: MediaQuality;
 	jf?: MediaItem; sr?: SeerrTitle;
 	/** a platform's logo, or an actor: OK opens their page */
 	brand?: Platform; person?: SeerrPerson;
@@ -100,12 +106,17 @@ const ROW_STEP = 420;
 /** posters the focused one may sit from the left before the row scrolls */
 const FOCUS_COL = 2;
 const GENRE_ROWS = 6;
+/** « Not watched yet » keeps this many */
+const UNWATCHED_MAX = 40;
 const HERO_AFTER_MS = 250;
+/** the lettering's width asked of Jellyfin: twice the widest it is drawn (theme/media.css, .media__wordmark) */
+const LOGO_WIDTH = 1280;
 const SEARCH_AFTER_MS = 400;
 
 const fromJellyfin = (s: JellyfinServer, it: MediaItem): Entry => ({
 	key: 'jf:' + it.id, title: it.title, posterUrl: imageUrl(s, it, 'Primary', 300) || undefined, backdropUrl: imageUrl(s, it, 'Backdrop', 1280) || (it.stillOf ? imageUrl(s, it, 'Still', 1280) : '') || undefined,
-	year: it.year, minutes: it.minutes, genres: it.genres, rating: it.rating, overview: it.overview, jf: it
+	year: it.year, minutes: it.minutes, genres: it.genres, rating: it.rating, overview: it.overview, jf: it,
+	logoUrl: imageUrl(s, it, 'Logo', LOGO_WIDTH) || undefined, quality: it.quality
 });
 /** A library title's banner and bar: a film or an episode prepared (or being copied), a series with episodes ready, and how far through. */
 function quietOf (e: Entry): {quiet?: string; quietBusy?: boolean; progress?: number} {
@@ -122,7 +133,7 @@ function quietOf (e: Entry): {quiet?: string; quietBusy?: boolean; progress?: nu
 
 const fromSeerr = (t: SeerrTitle): Entry => ({
 	key: 'sr:' + t.type + t.tmdbId, title: t.title, posterUrl: t.posterUrl, backdropUrl: t.backdropUrl, year: t.year, genres: [], rating: t.rating, overview: t.overview, sr: t,
-	reason: t.reason, date: t.release, minutes: t.minutes
+	reason: t.reason, date: t.release, minutes: t.minutes, logoUrl: t.logoUrl, quality: t.quality
 });
 const fromTile = (x: Tile): Entry => ({key: 'tl:' + x.key, title: x.name, posterUrl: x.image, backdropUrl: x.logo ? undefined : x.image, genres: [], tile: x});
 /** a plugin's rows as the screen's shelves */
@@ -170,7 +181,7 @@ let cacheOwner = '';
  *  server nothing for a while; emptied when a title's state changes (a request, a plugin's button) */
 const RECORD_MS = 5 * 60000;
 const RECORD_MAX = 50;
-const records = new Map<string, {at: number; more: SeerrTitle; chips?: Chip[]}>();
+const records = new Map<string, {at: number; more: SeerrTitle; chips?: Chip[]; scores?: Score[]}>();
 function keepRecord (key: string, more: SeerrTitle): void {
 	records.delete(key);
 	records.set(key, {at: Date.now(), more});
@@ -178,36 +189,56 @@ function keepRecord (key: string, more: SeerrTitle): void {
 	while (records.size > RECORD_MAX) { const first = records.keys().next(); if (first.done) break; records.delete(first.value); }
 }
 
+/** « IMDb 8,6 · RT 95 % · Lb 4,3 »: the scores in the TV's language, proportional digits as all text but the clock */
+function scoresText (list: Score[]): string {
+	const one = (x: Score) => {
+		if (x.of === 100) return `${x.label} ${Math.round(x.value)} %`;
+		let v = x.value.toFixed(1);
+		try { v = x.value.toLocaleString(langLocale(), {minimumFractionDigits: 1, maximumFractionDigits: 1}); } catch { /* the dot then */ }
+		return `${x.label} ${v}`;
+	};
+	return list.filter((x) => x && x.label && typeof x.value === 'number' && isFinite(x.value)).slice(0, 3).map(one).join(' · ');
+}
+
 /** the TV says it has no network (navigator.onLine is only trusted when false) */
 const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
-/** `onFail`: Recently added, Films and Series all failed (the server is off, or the network) */
+/** The Library tab's rows under Resume, each in its place whatever order they come in: a plugin's own rows (« Your series coming back »),
+ *  « Not watched yet », Recently added, Films, Series, the genres. `onFail`: Recently added, Films and Series all failed (the server is off,
+ *  or the network). */
 function loadLibrary (s: JellyfinServer, onPart: (list: Shelf[]) => void, onFail: () => void): void {
-	const list: Shelf[] = [];
+	const slots: Shelf[][] = [];
 	let fails = 0;
 	const fail = () => { if (++fails === 3) onFail(); };
-	const put = (shelf: Shelf, at: number) => {
-		if (!shelf.items.length) return;
-		list[at] = shelf;
-		onPart(list.filter(Boolean));
+	const put = (at: number, shelves: Shelf[]) => {
+		slots[at] = shelves.filter((sh) => sh.items.length > 0);
+		onPart(slots.reduce((all, x) => all.concat(x || []), [] as Shelf[]));
 	};
 	const entries = (items: MediaItem[]) => items.map((it) => fromJellyfin(s, it));
+	const UNSEEN = 1, LATEST = 2, MOVIES = 3, SERIES = 4, GENRES = 5;
+	const unseen = (items: MediaItem[]) => put(UNSEEN, [{id: 'unwatched', label: 'Not watched yet', items: entries(items)}]);
 	const own = () => {
-		latest(s).then((items) => put({id: 'latest', label: 'Recently added', items: entries(items)}, 0), fail);
-		byType(s, 'Movie').then((items) => put({id: 'movies', label: 'Films', items: entries(items)}, 1), fail);
-		byType(s, 'Series').then((items) => put({id: 'series', label: 'Series', items: entries(items)}, 2), fail);
+		latest(s).then((items) => put(LATEST, [{id: 'latest', label: 'Recently added', items: entries(items)}]), fail);
+		byType(s, 'Movie').then((items) => put(MOVIES, [{id: 'movies', label: 'Films', items: entries(items)}]), fail);
+		byType(s, 'Series').then((items) => put(SERIES, [{id: 'series', label: 'Series', items: entries(items)}]), fail);
 	};
-	// a plugin's library (its server reads Jellyfin) gives the first three rows; when it fails, Jellyfin is read here
+	// « Not watched yet » can be left out: the Library shows without it
+	const ownUnseen = () => { unwatched(s).then(unseen, () => undefined); };
+	// a plugin's library (its server reads Jellyfin) gives the first rows; when it fails, Jellyfin is read here
 	const lib = pluginLibrary();
 	if (lib) {
 		lib.read().then((r) => {
-			put({id: 'latest', label: 'Recently added', items: entries(r.latest)}, 0);
-			put({id: 'movies', label: 'Films', items: entries(r.movies)}, 1);
-			put({id: 'series', label: 'Series', items: entries(r.series)}, 2);
-		}, own);
-	} else own();
+			if (r.unwatched) unseen(r.unwatched); else ownUnseen();
+			put(LATEST, [{id: 'latest', label: 'Recently added', items: entries(r.latest)}]);
+			put(MOVIES, [{id: 'movies', label: 'Films', items: entries(r.movies)}]);
+			put(SERIES, [{id: 'series', label: 'Series', items: entries(r.series)}]);
+		}, () => { own(); ownUnseen(); });
+		// its own rows (titles as Discover's), kept apart from Lumen's by their id
+		if (lib.rows) lib.rows().then((rows) => put(0, shelvesOf(rows).map((sh) => ({...sh, id: 'lib:' + sh.id}))), () => undefined);
+	} else { own(); ownUnseen(); }
+	const rows: Shelf[] = [];
 	genres(s).then((names) => names.slice(0, GENRE_ROWS).forEach((g, i) => {
-		byGenre(s, g).then((items) => put({id: 'genre:' + g, label: g, items: entries(items)}, 3 + i), () => undefined);
+		byGenre(s, g).then((items) => { rows[i] = {id: 'genre:' + g, label: g, items: entries(items)}; put(GENRES, rows.filter(Boolean)); }, () => undefined);
 	}), () => undefined);
 }
 
@@ -261,6 +292,8 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 	/** the entry `more` was read for, and the plugin's chips under it */
 	const [moreKey, setMoreKey] = useState('');
 	const [chips, setChips] = useState<{key: string; list: Chip[]} | null>(null);
+	/** the scores from other sites of the record read (`key`) */
+	const [scores, setScores] = useState<{key: string; list: Score[]} | null>(null);
 	/** a plugin's form or short list over the screen */
 	const [form, setForm] = useState<FormSpec | null>(null);
 	const [choice, setChoice] = useState<ChoiceSpec | null>(null);
@@ -383,6 +416,27 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 	}, [query]);
 
 	const resumeShelf = useMemo((): Shelf | null => (s && state.resume.length ? {id: 'resume', label: 'Resume', items: state.resume.map((it) => fromJellyfin(s, it))} : null), [s && s.token, state.resume]);
+	/** the Library's rows under Resume, each title once: « Not watched yet » without what Resume has or this TV rated, a plugin's rows
+	 *  without a series whose new season leads the home screen's Resume row (its New season badge) */
+	const libraryShelves = useMemo((): Shelf[] => {
+		const begun: Record<string, true> = {};
+		state.resume.forEach((it) => { begun[it.id] = true; if (it.seriesId) begun[it.seriesId] = true; if (it.tmdbId && it.type !== 'Episode') begun[it.tmdbId] = true; });
+		ratings().forEach((x) => { begun[x.id] = true; });
+		const fresh: Record<string, true> = {};
+		state.seasons.forEach((x) => { fresh[x.title.tmdbId] = true; });
+		const once: Record<string, true> = {};
+		const keep = (e: Entry): boolean => {
+			const it = e.jf;
+			if (!it || begun[it.id] || (it.tmdbId && begun[it.tmdbId])) return false;
+			const k = it.tmdbId ? it.type + it.tmdbId : it.id;
+			if (once[k]) return false;
+			once[k] = true;
+			return true;
+		};
+		return (shelves.library || []).map((sh) => (sh.id === 'unwatched' ? {...sh, items: sh.items.filter(keep).slice(0, UNWATCHED_MAX)}
+			: sh.id.indexOf('lib:') === 0 ? {...sh, items: sh.items.filter((e) => !(e.sr && e.sr.type === 'tv' && fresh[e.sr.tmdbId]))} : sh))
+			.filter((sh) => sh.items.length > 0);
+	}, [shelves.library, state.resume, state.seasons, rated]);
 
 	// Discover: For you, Seerr's first list, the platforms, then its other lists. The platforms are not first: only the first row reaches the
 	// title's buttons. For you arriving moves every row down one, as the focus does.
@@ -392,14 +446,14 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 			return kind === 'all' ? all : all.map((sh) => ({...sh, items: sh.items.filter((e) => e.sr && e.sr.type === kind)})).filter((sh) => sh.items.length > 0);
 		}
 		// Library: what is in progress first, as the home screen's Resume row has it (Jellyfin's titles only: the requests stay on home)
-		if (tab === 'library') return resumeShelf ? [resumeShelf].concat(shelves.library || []) : shelves.library || [];
+		if (tab === 'library') return resumeShelf ? [resumeShelf].concat(libraryShelves) : libraryShelves;
 		if (tab !== 'discover') return shelves[tab] || [];
 		const lists = shelves.discover || [];
 		// a plugin's first row may be the person's own list (« later »): it stays under For you, the platforms after the next one
 		const lead = cat ? lists.filter((x) => x.id === 'later') : [];
 		const rest = cat ? lists.filter((x) => x.id !== 'later') : lists;
 		return (forYou && showForYou ? [forYou] : []).concat(lead, rest.slice(0, 1), (cat ? [brands] : [BRANDS]).filter((x): x is Shelf => !!x), rest.slice(1));
-	}, [place, kind, tab, shelves, forYou, showForYou, resumeShelf, brands, cat]);
+	}, [place, kind, tab, shelves, forYou, showForYou, resumeShelf, libraryShelves, brands, cat]);
 	/** the page has films and series both: All, Films and Series are offered */
 	const both = useMemo(() => {
 		const all = place && place.shelves ? place.shelves.concat(place.more || []) : [];
@@ -434,11 +488,12 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 			readFor.current = {key, reread};
 			setHero(item || null);
 			if (again) records.delete(key);
-			else { setMore(null); setChips(null); }
+			else { setMore(null); setChips(null); setScores(null); }
 			const kept = key ? records.get(key) : undefined;
 			if (kept && Date.now() - kept.at < RECORD_MS) {
 				setMore(kept.more); setMoreKey(key);
 				if (kept.chips) setChips({key, list: kept.chips});
+				if (kept.scores) setScores({key, list: kept.scores});
 				return;
 			}
 			// a library title is read too, for its cast
@@ -451,6 +506,11 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 					const k = records.get(key);
 					if (k && k.more === d) k.chips = list;
 					setChips({key, list});
+				}, () => undefined);
+				if (cat.scores) cat.scores({...ref, tmdbId: ref.tmdbId || d.tmdbId, details: d}, d).then((list) => {
+					const k = records.get(key);
+					if (k && k.more === d) k.scores = list;
+					setScores({key, list});
 				}, () => undefined);
 			}, () => undefined);
 			else if (asked && sr) details(sr, asked).then((d) => { if (d.tmdbId === asked.tmdbId && d.type === asked.type) { keepRecord(key, d); setMore(d); setMoreKey(key); } }, () => undefined);
@@ -750,16 +810,33 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 		if (on.offsetLeft < row.scrollLeft + 20) row.scrollLeft = Math.max(0, on.offsetLeft - 20);
 		else if (on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth - 20) row.scrollLeft = on.offsetLeft + on.offsetWidth - row.clientWidth + 20;
 	}, [zone, button, buttons]);
+	// « fin à 22 h 00 » follows the clock while the screen shows
+	const [, setMinute] = useState(0);
+	useEffect(() => (active ? onMinute(() => setMinute((n) => n + 1)) : undefined), [active]);
 	// the hero picture: the new one fades in over the last one; a title with no picture clears it, so it never shows the one before's
 	const heroUrl = hero && hero.backdropUrl || '';
 	const [pictures, setPictures] = useState({now: '', under: ''});
 	if (pictures.now !== heroUrl) setPictures({now: heroUrl, under: heroUrl ? pictures.now : ''});
 	const under = pictures.under;
+	// the title's lettering in place of its name (the catalog's record may bring one the row did not have); its name when there is none,
+	// or it does not load. It fades in once loaded (opacity only), in a box of one height, so nothing under it moves.
+	const wordmark = hero ? hero.logoUrl || (heroMore && heroMore.logoUrl) || '' : '';
+	const [logoState, setLogoState] = useState<{url: string; ok: boolean}>({url: '', ok: false});
+	const logoBroken = !!wordmark && logoState.url === wordmark && !logoState.ok;
+	const logoIn = !!wordmark && logoState.url === wordmark && logoState.ok;
+	const lettering = !!wordmark && !logoBroken;
 
+	// the other sites' scores (IMDb, Tomatometer, Letterboxd), as text in the facts' line, in place of the one « ★ 7.3 » when they come
+	const heroScores = scores && hero && scores.key === hero.key ? scoresText(scores.list) : '';
 	const release = hero ? hero.date || (heroMore ? heroMore.release : undefined) : undefined;
-	const meta = hero ? [hero.jf && hero.jf.type === 'Episode' ? hero.jf.subtitle : '', hero.year, hero.minutes ? `${Math.floor(hero.minutes / 60) ? Math.floor(hero.minutes / 60) + ' h ' : ''}${hero.minutes % 60} min` : '',
-		hero.genres.slice(0, 2).join(', '), hero.rating ? `★ ${hero.rating.toFixed(1)}` : '', hero.sr ? tr(hero.sr.type === 'tv' ? 'Series' : 'Film') : '',
+	// a title begun says what is left and when it would end, in place of its length (redrawn each minute, onMinute above)
+	const left = hero && hero.jf ? leftLine(hero.jf) : '';
+	const meta = hero ? [hero.jf && hero.jf.type === 'Episode' ? hero.jf.subtitle : '', hero.year,
+		left || (hero.minutes ? `${Math.floor(hero.minutes / 60) ? Math.floor(hero.minutes / 60) + ' h ' : ''}${hero.minutes % 60} min` : ''),
+		hero.genres.slice(0, 2).join(', '), heroScores || (hero.rating ? `★ ${hero.rating.toFixed(1)}` : ''), hero.sr ? tr(hero.sr.type === 'tv' ? 'Series' : 'Film') : '',
 		release ? `${tr('Out on')} ${longDate(release)}` : ''].filter(Boolean).join(' · ') : '';
+	/** « 4K · Dolby Vision · Atmos · VF », the row's or the record's */
+	const tech = hero ? qualityLine(hero.quality || (heroMore ? heroMore.quality : undefined), tr('French audio')) : '';
 	/** « ★ Already rated : 8 / 10 » under the facts */
 	const mineLine = hero && typeof heroMine === 'number' ? `★ ${tr('Already rated')} : ${heroMine} / 10` : '';
 	const heroChips = chips && hero && chips.key === hero.key ? chips.list.slice(0, 12) : [];
@@ -801,12 +878,18 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 			{hero && (
 				<div class="media__info">
 					{place && place.logo && <img class="media__logo" src={place.logo} alt="" decoding="async" />}
-					<h1 class="media__title">{hero.title}</h1>
+					<h1 class={`media__title${lettering ? ' media__title--logo' : ''}`}>
+						{lettering
+							? <img key={wordmark} class={`media__wordmark${logoIn ? ' media__wordmark--in' : ''}`} src={wordmark} alt={hero.title} decoding="async"
+								onLoad={() => setLogoState({url: wordmark, ok: true})} onError={() => setLogoState({url: wordmark, ok: false})} />
+							: hero.title}
+					</h1>
 					{meta && <div class="media__meta">{meta}</div>}
+					{tech && <div class="media__tech">{tech}</div>}
 					{mineLine && <div class="media__mine">{mineLine}</div>}
 					{hero.reason && <div class="media__why">✦ {hero.reason}</div>}
 					{heroChips.length > 0 && <div class="media__chips">{heroChips.map((x) => <span key={x.text} class={`media-chip media-chip--${x.tone || 'none'}`}>{tr(x.text)}</span>)}</div>}
-					{hero.overview && <p class={`media__overview${heroChips.length || mineLine ? ' media__overview--short' : ''}`}>{hero.overview}</p>}
+					{hero.overview && <p class={`media__overview${heroChips.length || mineLine || lettering ? ' media__overview--short' : ''}`}>{hero.overview}</p>}
 					<div class="media__buttons">
 						{buttons.map((b, i) => (
 							<span key={String(b)} class={`media-btn${i === 0 && b !== 'status' ? ' media-btn--primary' : ''}${zone === 'buttons' && i === button ? ' media-btn--focused' : ''}`}
@@ -830,7 +913,7 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 									{sh.items.map((e, k) => (
 										<Poster key={e.key} model={{key: e.key, title: e.title, imageUrl: e.posterUrl, availability: e.sr ? e.sr.availability : undefined, percent: e.sr && e.sr.percent,
 													declined: !!e.sr && !!e.sr.declined, waiting: !!e.sr && !!e.sr.pendingApproval, logo: !!e.brand || !!(e.tile && e.tile.logo),
-												tile: !!e.tile && !e.tile.logo, mine: scoreOf(e), date: e.date ? shortDate(e.date) : undefined, ...quietOf(e)}}
+												tile: !!e.tile && !e.tile.logo, mine: scoreOf(e), date: e.date ? shortDate(e.date) : undefined, quality: posterQuality(e.quality) || undefined, ...quietOf(e)}}
 											focused={zone === 'rows' && i === r && k === at} load={near && k >= at - FOCUS_COL - 1 && k <= at + 8}
 											onHover={() => { if (!realPointer.current) return; setZone('rows'); setRows((all) => ({...all, [view]: i})); setCols((all) => ({...all, [colKey(sh)]: k})); }}
 											onActivate={() => press(e.jf ? 'play' : undefined, e)} />

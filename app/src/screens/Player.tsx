@@ -17,6 +17,7 @@ import {episodeAfter, openStream, reportProgress, reportStart, reportStopped, tr
 import {sheetUrl, tileAt, tileStyle} from '../lib/trickplay';
 import {countdownStart, cueAt, inIntro, parseVtt, pickSubtitle, saveAudio, savedAudio, savedSubtitle, saveSubtitle, saveSubOffset, STILL_THERE_AFTER, subOffset, type Cue} from '../lib/playerLogic';
 import {loggedFetch} from '../lib/log';
+import {endsAt} from '../lib/left';
 import {episodesOf, nextEpisode, type JellyfinServer, type MediaItem} from '../lib/jellyfin';
 import {prepLabel, prepOf, usePrepared} from '../lib/prepared';
 import {choiceStore, subtitleSource} from '../plugins';
@@ -669,7 +670,7 @@ export function Player ({server, item, active, onClose, onFallback}: Props) {
 					})()}
 					<div class="player__track"><span style={{transform: `scaleX(${duration ? shown / duration : 0})`}} /></div>
 				</div>
-				<div class="player__times"><span>{clock(shown)}</span><span>−{clock(duration - shown)}</span></div>
+				<div class="player__times"><span>{clock(shown)}</span><span>−{clock(duration - shown)}{duration - shown >= 60 ? ` · ${endsAt(Math.round((duration - shown) / 60))}` : ''}</span></div>
 				<div class="player__buttons">
 					{buttons.map((b, i) => (
 						<span key={b} class={`player__btn${zone === 'buttons' && i === button ? ' player__btn--focused' : ''}`}
