@@ -49,7 +49,8 @@ Lumen is signed in to), `store` (its own storage) and `t` (Lumen's translation).
 
 What a catalog's titles may carry, which Lumen draws: `mine` (the person's score: « ★ 8 » on the poster, « ★ Already rated : 8 / 10 » on
 the title), `release` (a date on the poster, « Out on … »), `later`, `reason` (For you's line), `logoUrl` (the title's lettering, in place
-of its name in the large picture). A library's items may carry `logoUrl` too, or `logoOf` (the Jellyfin item whose Logo Lumen draws). Its rows may hold `tiles` (a genre) that
+of its name in the large picture). `quality` (the picture and sound: « 4K · Dolby Vision · Atmos · VF » under the facts, « 4K » on the poster). A library's items may carry
+`logoUrl` and `quality` too, or `logoOf` (the Jellyfin item whose Logo Lumen draws). Its rows may hold `tiles` (a genre) that
 open a `Page`; a page may have one button for some of its titles (`PageAction`, « Request the missing ones »). `chips()` gives chips under a
 title's facts (a series' seasons).
 

@@ -8,6 +8,10 @@ import {isCopy} from './prepared';
 
 export interface JellyfinServer { url: string; userId: string; token: string; deviceId: string }
 
+/** The picture and the sound of what is here (a plugin's: Ciné Pierro reads the files): the resolution, Dolby Vision or HDR, the best
+ *  sound, a French track (`vf`); `partial`: only some of it is like that (a series' episodes) */
+export interface MediaQuality { res: '4K' | '1080p' | '720p' | 'SD'; range?: 'dv' | 'hdr'; audio?: 'atmos' | 'dtsx' | '7.1' | '5.1'; vf?: boolean; partial?: boolean }
+
 export interface MediaItem {
 	id: string;
 	type: 'Movie' | 'Series' | 'Episode';
@@ -49,6 +53,8 @@ export interface MediaItem {
 	logoOf?: string;
 	/** a plugin's lettering for it, a whole address: drawn in place of Jellyfin's Logo */
 	logoUrl?: string;
+	/** a plugin's: its picture and sound (« 4K · Dolby Vision · Atmos · VF ») */
+	quality?: MediaQuality;
 }
 
 const SERVER_KEY = 'jellyfin-server';
@@ -251,6 +257,16 @@ export function byType (s: JellyfinServer, type: 'Movie' | 'Series', genre?: str
 export function byGenre (s: JellyfinServer, genre: string): Promise<MediaItem[]> {
 	return items(s, `/Items?${q(s, `includeItemTypes=Movie,Series&recursive=true&sortBy=CommunityRating&sortOrder=Descending&limit=40&genres=${encodeURIComponent(genre)}`)}`);
 }
+
+const RANGE: Record<NonNullable<MediaQuality['range']>, string> = {dv: 'Dolby Vision', hdr: 'HDR'};
+const AUDIO: Record<NonNullable<MediaQuality['audio']>, string> = {atmos: 'Atmos', dtsx: 'DTS:X', '7.1': '7.1', '5.1': '5.1'};
+/** « 4K · Dolby Vision · Atmos · VF »: the title's line; `french` is the word for a French track. A value Lumen does not know is left out. */
+export function qualityLine (q: MediaQuality | undefined, french: string): string {
+	if (!q) return '';
+	return [q.res, q.range ? RANGE[q.range] : '', q.audio ? AUDIO[q.audio] : '', q.vf ? french : ''].filter(Boolean).join(' · ');
+}
+/** « 4K » on a poster: only when all of it is */
+export const posterQuality = (q: MediaQuality | undefined): string => (q && q.res === '4K' && !q.partial ? '4K' : '');
 
 /** « Not watched yet »: the films and series here never begun (no place kept, no episode watched), the latest added first. */
 export function unwatched (s: JellyfinServer): Promise<MediaItem[]> {

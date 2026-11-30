@@ -28,6 +28,8 @@ export interface PosterModel {
 	mine?: number;
 	/** a title not out yet: its date (« 18 Nov ») in the bottom left corner */
 	date?: string;
+	/** « 4K », in the top left corner */
+	quality?: string;
 }
 
 interface Props {
@@ -63,6 +65,7 @@ export function Poster ({model, focused, load, onHover, onActivate}: Props) {
 			{model.quiet && <div class={`poster__quiet${model.quietBusy ? ' poster__quiet--busy' : ''}`}>{model.quiet}</div>}
 			{model.tile && model.imageUrl && load && broken !== model.imageUrl && <div class="poster__tile">{model.title}</div>}
 			{model.date && <div class="poster__date">{model.date}</div>}
+			{model.quality && <div class="poster__quality">{model.quality}</div>}
 			{model.mine ? <div class="poster__mine">★ {model.mine}</div> : null}
 			{model.progress ? <div class="poster__bar"><span style={{transform: `scaleX(${model.progress})`}} /></div> : null}
 		</div>

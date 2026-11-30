@@ -40,7 +40,9 @@ the focus stops, with its year, length, genres, rating and summary, and its butt
 in place of its length, « Reste 97 min · fin à 22 h 00 » (from Jellyfin's place and the title's length; the time follows the TV's clock,
 in French « 22 h 00 », and moves on each minute; `lib/left.ts`). The title's lettering (Jellyfin's Logo, an episode its series', or a
 plugin's `logoUrl`) takes the place of its name, in a box 120 px high and at most 640 px wide, faded in once loaded (opacity only), with
-the summary on two lines then; the name shows when there is none or it does not load.
+the summary on two lines then; the name shows when there is none or it does not load. Under the facts, what is here says its picture and sound,
+« 4K · Dolby Vision · Atmos · VF » (a plugin's `quality`: Ciné Pierro reads the files), and a poster says « 4K » in its top left corner
+when all of it is (plain dark ground, no blur).
 
 Library opens on **Resume**: the home screen's Resume row, Jellyfin's titles only (an episode shows its series, with "S2 E4 · Its title"
 first in the facts). Every title has a **Rate** button among its buttons, as Ciné Pierro's title sheet: ☆ Rate, or ★ 8/10 once rated. It

@@ -25,7 +25,7 @@ import {RequestPanel} from '../components/RequestPanel';
 import {QualityPanel} from '../components/QualityPanel';
 import {RatePanel} from '../components/RatePanel';
 import {rate, ratings} from '../lib/ratings';
-import {byGenre, byType, findByTmdb, genres, imageUrl, latest, search as searchJellyfin, unwatched, type JellyfinServer, type MediaItem} from '../lib/jellyfin';
+import {byGenre, byType, findByTmdb, genres, imageUrl, latest, posterQuality, qualityLine, search as searchJellyfin, unwatched, type JellyfinServer, type MediaItem, type MediaQuality} from '../lib/jellyfin';
 import {categories, details, discover, personTitles, platformTitles, PLATFORMS, request, searchSeerr, type Availability, type Platform, type SeerrPerson, type SeerrServer, type SeerrTitle} from '../lib/seerr';
 import {openTrailer} from '../lib/play';
 import {launchApp} from '../lib/launch';
@@ -46,6 +46,8 @@ interface Entry {
 	key: string; title: string; reason?: string; posterUrl?: string; backdropUrl?: string; year?: number; minutes?: number; genres: string[]; rating?: number; overview?: string;
 	/** the title's lettering, drawn in place of its name in the large picture */
 	logoUrl?: string;
+	/** what is here: its picture and sound */
+	quality?: MediaQuality;
 	jf?: MediaItem; sr?: SeerrTitle;
 	/** a platform's logo, or an actor: OK opens their page */
 	brand?: Platform; person?: SeerrPerson;
@@ -114,7 +116,7 @@ const SEARCH_AFTER_MS = 400;
 const fromJellyfin = (s: JellyfinServer, it: MediaItem): Entry => ({
 	key: 'jf:' + it.id, title: it.title, posterUrl: imageUrl(s, it, 'Primary', 300) || undefined, backdropUrl: imageUrl(s, it, 'Backdrop', 1280) || (it.stillOf ? imageUrl(s, it, 'Still', 1280) : '') || undefined,
 	year: it.year, minutes: it.minutes, genres: it.genres, rating: it.rating, overview: it.overview, jf: it,
-	logoUrl: imageUrl(s, it, 'Logo', LOGO_WIDTH) || undefined
+	logoUrl: imageUrl(s, it, 'Logo', LOGO_WIDTH) || undefined, quality: it.quality
 });
 /** A library title's banner and bar: a film or an episode prepared (or being copied), a series with episodes ready, and how far through. */
 function quietOf (e: Entry): {quiet?: string; quietBusy?: boolean; progress?: number} {
@@ -131,7 +133,7 @@ function quietOf (e: Entry): {quiet?: string; quietBusy?: boolean; progress?: nu
 
 const fromSeerr = (t: SeerrTitle): Entry => ({
 	key: 'sr:' + t.type + t.tmdbId, title: t.title, posterUrl: t.posterUrl, backdropUrl: t.backdropUrl, year: t.year, genres: [], rating: t.rating, overview: t.overview, sr: t,
-	reason: t.reason, date: t.release, minutes: t.minutes, logoUrl: t.logoUrl
+	reason: t.reason, date: t.release, minutes: t.minutes, logoUrl: t.logoUrl, quality: t.quality
 });
 const fromTile = (x: Tile): Entry => ({key: 'tl:' + x.key, title: x.name, posterUrl: x.image, backdropUrl: x.logo ? undefined : x.image, genres: [], tile: x});
 /** a plugin's rows as the screen's shelves */
@@ -812,6 +814,8 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 		left || (hero.minutes ? `${Math.floor(hero.minutes / 60) ? Math.floor(hero.minutes / 60) + ' h ' : ''}${hero.minutes % 60} min` : ''),
 		hero.genres.slice(0, 2).join(', '), hero.rating ? `★ ${hero.rating.toFixed(1)}` : '', hero.sr ? tr(hero.sr.type === 'tv' ? 'Series' : 'Film') : '',
 		release ? `${tr('Out on')} ${longDate(release)}` : ''].filter(Boolean).join(' · ') : '';
+	/** « 4K · Dolby Vision · Atmos · VF », the row's or the record's */
+	const tech = hero ? qualityLine(hero.quality || (heroMore ? heroMore.quality : undefined), tr('French audio')) : '';
 	/** « ★ Already rated : 8 / 10 » under the facts */
 	const mineLine = hero && typeof heroMine === 'number' ? `★ ${tr('Already rated')} : ${heroMine} / 10` : '';
 	const heroChips = chips && hero && chips.key === hero.key ? chips.list.slice(0, 12) : [];
@@ -860,6 +864,7 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 							: hero.title}
 					</h1>
 					{meta && <div class="media__meta">{meta}</div>}
+					{tech && <div class="media__tech">{tech}</div>}
 					{mineLine && <div class="media__mine">{mineLine}</div>}
 					{hero.reason && <div class="media__why">✦ {hero.reason}</div>}
 					{heroChips.length > 0 && <div class="media__chips">{heroChips.map((x) => <span key={x.text} class={`media-chip media-chip--${x.tone || 'none'}`}>{tr(x.text)}</span>)}</div>}
@@ -887,7 +892,7 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 									{sh.items.map((e, k) => (
 										<Poster key={e.key} model={{key: e.key, title: e.title, imageUrl: e.posterUrl, availability: e.sr ? e.sr.availability : undefined, percent: e.sr && e.sr.percent,
 													declined: !!e.sr && !!e.sr.declined, waiting: !!e.sr && !!e.sr.pendingApproval, logo: !!e.brand || !!(e.tile && e.tile.logo),
-												tile: !!e.tile && !e.tile.logo, mine: scoreOf(e), date: e.date ? shortDate(e.date) : undefined, ...quietOf(e)}}
+												tile: !!e.tile && !e.tile.logo, mine: scoreOf(e), date: e.date ? shortDate(e.date) : undefined, quality: posterQuality(e.quality) || undefined, ...quietOf(e)}}
 											focused={zone === 'rows' && i === r && k === at} load={near && k >= at - FOCUS_COL - 1 && k <= at + 8}
 											onHover={() => { if (!realPointer.current) return; setZone('rows'); setRows((all) => ({...all, [view]: i})); setCols((all) => ({...all, [colKey(sh)]: k})); }}
 											onActivate={() => press(e.jf ? 'play' : undefined, e)} />
