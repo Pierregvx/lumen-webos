@@ -24,6 +24,7 @@ mod look;
 mod picker;
 mod preview;
 mod pictures;
+mod plugins;
 mod root;
 mod saver;
 mod saver_mode;
@@ -1470,6 +1471,9 @@ fn run() -> i32 {
     note!("open: {}x{}, {}, {}, {} ms after start", screen_w, screen_h, gl_string(GL_RENDERER), gl_string(GL_VERSION), window_at);
 
     store::open(&app_dir);
+    if !overlay {
+        plugins::start();
+    }
     let mut look = Look::defaults();
     look.apply(&store::read(LOOK_FILE).unwrap_or_default());
     let mut app = App {
