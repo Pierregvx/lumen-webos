@@ -779,6 +779,7 @@ const FR_MORE: Record<string, string> = {
 	'Could not read the app list': 'Impossible de lire la liste des applications', 'Could not read the inputs': 'Impossible de lire les entrées',
 	'Couldn\'t start the screensaver (it needs the Homebrew Channel)': 'Impossible de lancer l\'écran de veille (il faut Homebrew Channel)',
 	'Set up Immich first, in Settings > Immich': 'Règle d\'abord Immich, dans Réglages > Immich', 'Keep at least one source': 'Garde au moins une source',
+	"Lumen Native has this. Change it in Lumen Native's Settings.": 'Réglé par Lumen Native : change-le dans les Réglages de Lumen Native.',
 	'Sign in to Jellyfin in Settings to watch IPTV channels': 'Connecte-toi à Jellyfin dans Réglages pour regarder les chaînes IPTV', 'Couldn\'t open LG Home': 'Impossible d\'ouvrir LG Home',
 	'Connected to Immich': 'Connecté à Immich', 'Couldn\'t save the Immich settings on the TV': 'Impossible d\'enregistrer les réglages Immich sur la TV',
 	'The address should look like http://192.0.2.20:8787, with no path': 'L\'adresse doit ressembler à http://192.0.2.20:8787, sans chemin',

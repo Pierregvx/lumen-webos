@@ -5,6 +5,9 @@ import {bootMark, logError} from '../lib/log';
 import {IPTV_PREFIX, isIptv, readIptvCategories, readIptvChannels, readIptvGuide, savedCategory, saveCategory, withCategories, type IptvCategories} from '../lib/iptv';
 import {recoServer} from '../lib/recos';
 import {type JellyfinServer} from '../lib/jellyfin';
+import {isWebOS} from '../lib/luna';
+import {writeFile} from '../lib/root';
+import {liveRowText} from '../lib/liveRowFile';
 
 export interface LiveTv {
 	channels: Channel[];
@@ -61,6 +64,15 @@ const IPTV_CACHED = 150;
 const EMPTY_RETRY_MS = 60000;
 
 let lastLine = '';
+
+let lastRow = '';
+/** Writes the row's IPTV channels to /var/lib/homehook/livetv-row.json for Lumen Native (lib/liveRowFile.ts), only when the text changed:
+ *  a new programme on, or the row's channels changed. Nothing is written off the TV. */
+function shareRow (text: string): void {
+	if (text === lastRow || !isWebOS()) return;
+	lastRow = text;
+	writeFile('livetv-row.json', text).catch(() => { lastRow = ''; });
+}
 
 /** how many channels have a programme on at `t` (IPTV ones left out with `aerialOnly`: they come from Jellyfin, not the TV's table) */
 function onNow (listings: Listings, t: number, aerialOnly = false): number {
@@ -342,6 +354,11 @@ export function useLiveTv (enabled: boolean, guideOpen: boolean, rowIds: string[
 	}, [enabled, started]);
 
 	const listings = useMemo(() => mergeListings(sch.listings, data.listings), [sch.listings, data.listings]);
+	// Lumen Native's copy of the row: empty with the row off or no Jellyfin; left as it was while the channels are still to come
+	useEffect(() => {
+		if (!enabled || !jf) { shareRow(liveRowText([], {}, now)); return; }
+		if (data.channels.length > 0) shareRow(liveRowText(rowChannels(data.channels, rowIds), listings, now));
+	}, [enabled, !!jf, data.channels, rowIds, listings, now]);
 	const schedule = {listings, from: now - (now % HALF_HOUR), state: sch.state, focus: (i: number) => {
 		focusAt.current = i;
 		// the IPTV channels around the focus, once it rests
