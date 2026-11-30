@@ -142,6 +142,7 @@ pub struct App {
     preview: preview::Preview,
     placed_video: Option<[i32; 4]>,
     player: Option<player::Player>,
+    films: Option<films::screen::FilmsScreen>,
     hold_fired: bool,
     shown_once: bool,
     hidden: bool,
@@ -959,6 +960,9 @@ impl App {
         if self.player.is_some() {
             return self.player_key(key);
         }
+        if self.films.is_some() {
+            return self.films_key(key);
+        }
         if self.saver.is_some() {
             return self.saver_key(key);
         }
@@ -995,7 +999,7 @@ impl App {
 
     fn pointer_moved(&mut self, x: i32, y: i32) {
         self.touched_at = ticks();
-        if self.screen.is_some() || self.panel.is_some() || self.saver.is_some() || self.guide.is_some() || self.side.is_some() || self.hidden {
+        if self.screen.is_some() || self.films.is_some() || self.panel.is_some() || self.saver.is_some() || self.guide.is_some() || self.side.is_some() || self.hidden {
             return;
         }
         let (dx, dy) = (x as f32 * DESIGN_W / self.draw.gfx.screen_w as f32, y as f32 * DESIGN_H / self.draw.gfx.screen_h as f32);
@@ -1021,7 +1025,7 @@ impl App {
         }
         let can_hold = match &self.screen {
             Some(screen) => screen.can_hold(),
-            None => self.player.is_none() && self.side.is_none() && self.lab.is_none() && self.panel.is_none() && self.saver.is_none() && self.guide.is_none() && self.home.can_hold(),
+            None => self.player.is_none() && self.films.is_none() && self.side.is_none() && self.lab.is_none() && self.panel.is_none() && self.saver.is_none() && self.guide.is_none() && self.home.can_hold(),
         };
         if !can_hold {
             return self.key(Key::Ok);
@@ -1102,6 +1106,9 @@ impl App {
         if view != Some("player-probe") {
             self.close_player();
         }
+        if view != Some("films-native") {
+            self.close_films();
+        }
         if view != Some("guide") && self.guide.is_some() && !self.over_live_tv {
             self.close_guide();
         }
@@ -1114,6 +1121,8 @@ impl App {
             }
             Some("glass-lab") => self.open_lab(),
             Some("player-probe") if cfg!(any(feature = "dev", not(feature = "webos"))) => self.open_player_probe(),
+            // native Films & series, for trying it until lot I1 opens it from the tile
+            Some("films-native") if cfg!(any(feature = "dev", not(feature = "webos"))) => self.open_films(),
             Some("recent") => {
                 self.screen = None;
                 self.panel = None;
@@ -1156,6 +1165,7 @@ impl App {
             SDL_WINDOWEVENT_FOCUS_LOST if self.alone => note!("focus lost: the screensaver stays until a key"),
             SDL_WINDOWEVENT_FOCUS_LOST => {
                 self.close_player();
+                self.close_films();
                 self.close_saver();
                 self.hidden = true;
                 self.home.hidden(&mut self.draw);
@@ -1194,6 +1204,9 @@ impl App {
     fn draw_frame(&mut self, now: u32) {
         if self.player.is_some() {
             return self.draw_player(now);
+        }
+        if self.films.is_some() {
+            return self.draw_films(now);
         }
         if self.saver.is_some() {
             return self.draw_saver(now);
@@ -1252,6 +1265,9 @@ impl App {
 
     fn moving(&self, now: u32) -> bool {
         if let Some(moving) = self.player_moving(now) {
+            return moving;
+        }
+        if let Some(moving) = self.films_moving(now) {
             return moving;
         }
         if let Some(moving) = self.saver_moving(now) {
@@ -1387,6 +1403,7 @@ fn save_shot(app: &mut App, args: &[String]) -> i32 {
             "dock" => app.open_dock_for_shot(),
             "lab" => app.open_lab(),
             "films-lab" => return films::lab::shot(&mut app.draw, out.as_deref()),
+            "films" => return films::screen::shot(&mut app.draw, out.as_deref(), &rest.by_ref().cloned().collect::<Vec<_>>()),
             "player" => app.open_player_for_shot(false),
             "probe" => app.open_player_for_shot(true),
             "player-episode" | "player-intro" | "player-next" | "player-still" => app.open_episode_for_shot(arg),
@@ -1578,6 +1595,7 @@ fn run() -> i32 {
         preview: preview::Preview::new(),
         placed_video: None,
         player: None,
+        films: None,
         hold_fired: false,
         shown_once: false,
         hidden: false,
@@ -1690,7 +1708,7 @@ fn run() -> i32 {
         app.live_tick();
         app.preview_tick(ticks());
         app.player_tick(ticks());
-        let hold_wait = app.hold_wait_ms().into_iter().chain(app.player_wait_ms(ticks())).chain(app.guide_wait_ms()).chain(app.idle_wait_ms()).chain(app.preview.wait_ms(ticks())).chain(side_wait).min();
+        let hold_wait = app.hold_wait_ms().into_iter().chain(app.player_wait_ms(ticks())).chain(app.films_wait_ms(ticks())).chain(app.guide_wait_ms()).chain(app.idle_wait_ms()).chain(app.preview.wait_ms(ticks())).chain(side_wait).min();
         if !app.boot_written && first_frame_shown && app.began.elapsed().as_millis() >= BOOT_WINDOW_MS {
             app.write_boot_line();
         }

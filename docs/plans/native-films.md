@@ -298,6 +298,27 @@ Precedence: the own sign-in, else the web Lumen's copy; Sign out here ends the o
 first. Text entry is the Settings keyboard (SDL text input to the LG keyboard is still unproven). Not done: user name and password
 sign-in (Quick Connect only), the plugin rows seen only in tests (the host shots have no plugin built in).
 
+**U1 and U2 done (2026-11-30, branch `native/films-ui`).** `src/films/screen.rs` is the screen: the tabs Library, Discover and Search
+(Discover and Search say they are not built yet, for U3 and U6), the zones tabs, buttons and rows with the web's keys, Back out. Until I1 it
+opens only from the dev view `{"view":"films-native"}` (`main.rs` holds it as `App::films`, a few lines) and the host shot `films`.
+`src/films/library.rs` reads the library: the first plugin's `library()` (its rows, then its own `rows()` such as « Tes séries
+reviennent »), Jellyfin's `jellyfin::library` when it fails or none is on, and `jellyfin::unwatched` when the plugin gives no « Not
+watched yet »; the rows come as Resume, the plugin's rows, Not watched yet, Recently added, Films, Series, each title a `Card` whose
+pictures' addresses are made on the worker. `src/films/rows.rs` places the rows as the web does (the focused row at 600 px, the focused
+poster at most third from the left) and draws only the posters inside the screen (`window`), so only those are asked of `images.rs`;
+`src/films/poster.rs` draws a poster with its request badge, « 4K », « ★ 8 », a release date and the progress bar. `src/films/sheet.rs` is
+the title sheet: the backdrop and the sheet follow the focus after 250 ms of rest, the lettering or the title, the facts (an episode's
+« S2 E4 · … », year, « 97 min left · ends at 22 h 54 » or the length, two genres, the plugin's scores or the rating), the quality line, the
+score given, For you's reason, the chips, the overview wrapped to three lines (two under a lettering, chips or a score, fewer when the room
+runs out above the buttons), then Play or Resume, Request (or the request's state), Trailer (YouTube), Rate and the plugins'
+`title_actions`. The catalog's record (`title`, `chips`, `scores`) is read on the plugin's worker for the title the sheet shows, once per
+title while the screen is open. Left for later lots: Play goes through `screen::open_player`, a stub that launches the web Lumen with
+`{"play":{id,ticks}}` until the native player and I1; Request and Rate say they are not built yet (U5's panels); a plugin action's page,
+form or list says the same (U4, U5); Cast (U4). Not in the plugin API: Ciné Pierro's ready-made lines (`facts`, `qualityLine`,
+`scoresLine`, `awardsLine`, item 2 above) have no field on `Title`, so the TV makes the lines from the fields and there is no awards line;
+adding them is an API change for the next unfreeze. Posters have square corners (the GL picture has no rounding). Host shots:
+`native/lumen/shots/films.png` (the first title of Resume, its backdrop and lines), `films-series.png` (a plugin row with badges and chips).
+
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**
   - agent A: spike 0, then P1;

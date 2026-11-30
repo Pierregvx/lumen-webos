@@ -81,6 +81,15 @@ server made from the contract's examples, built in from the draft folder; not on
       `films-lab` host shot (`native/lumen/shots/films-lab.png`) and the Settings shots, unchanged to the pixel. The scene holds 8 posters
       (2.3 MB), one backdrop (3.6 MB) and its text (0.9 MB) on the GPU. Still to see on the TV: the GPU upload of a 1280 × 720 backdrop
       costs no visible frame, and the Jellyfin and TMDB size parameters give the sizes asked.
+- [ ] Lumen Native: native Films & series, the Library tab and the title sheet (2026-11-30, branch `native/films-ui`, lots U1 + U2)
+      **(verify)**: only behind the dev view `{"view":"films-native"}` (the home tile still opens the web Lumen until lot I1). Check on
+      the TV: the Library tab reads Ciné Pierro's library when the plugin is on (log `films: library from plugin`), else Jellyfin's with
+      the web Lumen's sign-in (`from jellyfin`); rows in the order Reprendre, Tes séries reviennent, Pas encore vus, Ajoutés récemment,
+      Films, Séries; Left/Right/Up/Down move with no visible lag; the sheet and its backdrop follow the focus 250 ms after it rests
+      (a 1280 × 720 upload per rest, no dropped frame); OK on a poster reaches its buttons, OK again opens the web Lumen playing it (the
+      native player comes with I1); Trailer opens YouTube on the trailer; a plugin's button answers with its toast; Back closes the
+      screen and the log says `films: closed, its pictures let go`. On the NAS: `cargo test`, host shots `host-shot.sh out.png films
+      [keys…]` (`native/lumen/shots/films.png`, `films-series.png`).
 - [ ] Lumen Native's player spike (2026-11-30, branch `native/player-spike`, `docs/plans/native-films.md` section 1) **(verify)**:
       on a dev build, `{"view":"player-probe"}` or `tools/tv/nctl.mjs play <url> [startMs]` loads a title on `com.webos.media` through a
       second bus handle (`com.webos.media.client.lumen`), with the window exported, placed full screen and cleared to alpha 0, and the
