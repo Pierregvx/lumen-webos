@@ -32,33 +32,40 @@
 #    screensaver puts back the level for now when it ends, and this sets it again a minute later if not. The TV keeps a backlight per input
 #    (apps, Live TV, each HDMI), so the level is set again on the first switch to each input since it last changed.
 # Never spins: reacts only when the app changes, and at most once every 3 s. Does nothing if the app is not installed.
-# ME lists every Lumen build (stable, dev). Home opens the one that was last in front, or the first installed one in this list. The flag files in
-# /var/lib/homehook/ are shared by all of them, which is fine while only one is in front at a time.
-ME="com.samrenfrew.lumen com.samrenfrew.lumen.dev com.ammar027.lumen com.ammar027.lumen.dev"
+# ME lists every Lumen build (the web Lumen, Lumen Native, dev). The wake, the preload, the screensaver and the GUIDE key open the one in
+# /var/lib/homehook/home-mount (home-setup.sh native-home on <id>, home-switch.sh), else the one last in front, else the first installed one in
+# this list. GUIDE outside Live TV opens the web Lumen's Guide while it is installed (GUIDE_LUMEN): Lumen Native's Guide has no IPTV channels
+# yet. The flag files in /var/lib/homehook/ are shared by all of them, which is fine while only one is in front at a time.
+# HH, APPS, KEYBINDS and LOG can be set from outside, for a test against fake folders.
+ME="com.samrenfrew.lumen com.samrenfrew.lumen.native com.samrenfrew.lumen.dev com.ammar027.lumen com.ammar027.lumen.dev"
+GUIDE_LUMEN=com.samrenfrew.lumen
+HH="${HH:-/var/lib/homehook}"
+LOG="${LOG:-/tmp/homehook.log}"
+HOME_MOUNT=$HH/home-mount
 FRAME=com.ammar027.lumen.gallery
 LGHOME=com.webos.app.home
 FLAG=/tmp/allow_lg_home
-SAVER_FLAG=/var/lib/homehook/frame-screensaver
-VIDEO_FLAG=/var/lib/homehook/video-wallpaper
-AMBIENT_FLAG=/var/lib/homehook/ambient-screensaver
-NOSAVER_FLAG=/var/lib/homehook/no-screensaver
+SAVER_FLAG=$HH/frame-screensaver
+VIDEO_FLAG=$HH/video-wallpaper
+AMBIENT_FLAG=$HH/ambient-screensaver
+NOSAVER_FLAG=$HH/no-screensaver
 AMBIENT_ON=/tmp/lumen-ambient-on
-APPS=/media/developer/apps/usr/palm/applications
-EXTRA=/var/lib/homehook/hosts-extra
-PRIVACY_HOSTS=/var/lib/homehook/hosts-privacy   # Settings > Privacy > Block LG ad servers (privacy.sh hosts on)
-TAKEOVER_FLAG=/var/lib/homehook/home-takeover
-NOWAKE_FLAG=/var/lib/homehook/no-wake-launch
-POWERON_SUM=/var/lib/homehook/bootd-override.md5   # written by home-setup.sh power-on on, removed by power-on off
+APPS="${APPS:-/media/developer/apps/usr/palm/applications}"
+EXTRA=$HH/hosts-extra
+PRIVACY_HOSTS=$HH/hosts-privacy   # Settings > Privacy > Block LG ad servers (privacy.sh hosts on)
+TAKEOVER_FLAG=$HH/home-takeover
+NOWAKE_FLAG=$HH/no-wake-launch
+POWERON_SUM=$HH/bootd-override.md5   # written by home-setup.sh power-on on, removed by power-on off
 APPS_HOME=/usr/palm/applications/$LGHOME   # mounted over by home-setup.sh native-home on (the stand-in)
 WAKE_SECS=30
 WAKE_SETTLE=3
-NOPRELOAD_FLAG=/var/lib/homehook/no-boot-preload
-RECENT=/var/lib/homehook/recent
-BL_SCHEDULE=/var/lib/homehook/backlight-schedule
+NOPRELOAD_FLAG=$HH/no-boot-preload
+RECENT=$HH/recent
+BL_SCHEDULE=$HH/backlight-schedule
 PRELOADMGR=preload-manager.service
 GUIDE=com.samrenfrew.lumen.guide
 LIVETV=com.webos.app.livetv
-KEYBINDS=/home/root/.config/lginputhook/keybinds.json
+KEYBINDS="${KEYBINDS:-/home/root/.config/lginputhook/keybinds.json}"
 prev=""
 prevapp=""
 last=0
@@ -89,28 +96,31 @@ me_in_front() {
   for id in $ME; do case "$1" in *'"appId":"'$id'"'*) echo "$id"; return 0 ;; esac; done
   return 1
 }
-# prints the Lumen build Home should open: the last one in front if still installed, else the first installed one
+# prints the Lumen build Home should open: the one home-mount names if installed (one file says which Lumen is Home, so a film in the web
+# Lumen does not make it the one a wake opens), else the last one in front if still installed, else the first installed one
 me_target() {
+  hm=$(cat "$HOME_MOUNT" 2>/dev/null)
+  for id in $ME; do [ "$hm" = "$id" ] && [ -d "$APPS/$id" ] && { echo "$id"; return 0; }; done
   if [ -n "$lastme" ] && [ -d "$APPS/$lastme" ]; then echo "$lastme"; return 0; fi
   for id in $ME; do [ -d "$APPS/$id" ] && { echo "$id"; return 0; }; done
   return 1
 }
 
-# starts Lumen hidden (a preload launch) if no Lumen build is open; $1 names the reason in the log
+# starts the Lumen Home opens hidden (a preload launch) if it is not open yet (another Lumen open does not count); $1 names the reason in the log
 preload_me() {
   [ -f "$NOPRELOAD_FLAG" ] && return
   target=$(me_target) || return
   run=$(luna-send -n 1 luna://com.webos.applicationManager/running '{}' </dev/null 2>/dev/null)
-  for id in $ME; do case "$run" in *'"id":"'$id'"'*) return ;; esac; done
+  case "$run" in *'"id":"'$target'"'*) return ;; esac
   r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$target\",\"preload\":\"full\"}" </dev/null 2>&1)
-  echo "$(date +%T) $1 preload ($target): $r" >> /tmp/homehook.log
+  echo "$(date +%T) $1 preload ($target): $r" >> "$LOG"
 }
 
 # stops LG's preload manager if it runs; Restart=on-failure, so a clean stop holds until the next boot
 stop_preload() {
   systemctl is-active -q "$PRELOADMGR" 2>/dev/null || return
   systemctl stop "$PRELOADMGR" 2>/dev/null
-  echo "$(date +%T) preload manager stopped" >> /tmp/homehook.log
+  echo "$(date +%T) preload manager stopped" >> "$LOG"
 }
 
 # remembers an app that came to the front in $RECENT (plain app ids only; Lumen, Frame and LG Home are left out)
@@ -121,10 +131,15 @@ note_recent() {
   { echo "$1"; [ -f "$RECENT" ] && grep -vxF "$1" "$RECENT"; } | head -n 8 > "$RECENT.tmp" && mv "$RECENT.tmp" "$RECENT"
 }
 
+# the Lumen whose Guide GUIDE opens outside Live TV: the web Lumen while installed (its Guide has the IPTV channels), else the one Home opens
+guide_lumen() {
+  if [ -d "$APPS/$GUIDE_LUMEN" ]; then echo "$GUIDE_LUMEN"; else me_target; fi
+}
+
 # rewrites the LIST (787) and GUIDE (362) binds for $1 = live (both open the guide, GUIDE on its Full guide) or away (GUIDE opens Lumen's Guide, LIST unbound), keeping
 # every other bind; the file is written only when it changes
 guide_binds() {
-  python3 - "$KEYBINDS" "$1" "$GUIDE" "$(me_target)" <<'PY' 2>>/tmp/homehook.log
+  python3 - "$KEYBINDS" "$1" "$GUIDE" "$(guide_lumen)" <<'PY' 2>>"$LOG"
 import json, sys
 path, mode, guide, lumen = sys.argv[1:5]
 try:
@@ -152,11 +167,11 @@ guide_follow() {
   if [ "$1" = "$LIVETV" ]; then
     guide_binds live
     ( r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$GUIDE\",\"params\":{\"hidden\":true}}" </dev/null 2>&1)
-      echo "$(date +%T) guide: start hidden: $r" >> /tmp/homehook.log ) &
+      echo "$(date +%T) guide: start hidden: $r" >> "$LOG" ) &
   elif [ "$2" = "$LIVETV" ] || [ -z "$2" ]; then
     guide_binds away
     luna-send -n 1 luna://com.webos.applicationManager/closeByAppId "{\"id\":\"$GUIDE\"}" </dev/null >/dev/null 2>&1
-    [ -n "$2" ] && echo "$(date +%T) guide: closed, left Live TV for $1" >> /tmp/homehook.log
+    [ -n "$2" ] && echo "$(date +%T) guide: closed, left Live TV for $1" >> "$LOG"
   fi
 }
 
@@ -167,7 +182,7 @@ wake_open() {
   [ "$launchpid" -gt 0 ] && [ -d "/proc/$launchpid" ] && return
   target=$(me_target) || return
   ( r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$target\"}" </dev/null 2>&1)
-    echo "$(date +%T) wake: open $target over ${1:-nothing}: $r" >> /tmp/homehook.log ) &
+    echo "$(date +%T) wake: open $target over ${1:-nothing}: $r" >> "$LOG" ) &
   launchpid=$!
 }
 
@@ -223,7 +238,7 @@ bl_apply() {
     *) if [ ! -f "$AMBIENT_ON" ]; then
          luna-send -n 1 luna://com.webos.settingsservice/setSystemSettings "{\"category\":\"picture\",\"settings\":{\"backlight\":\"$4\"}}" </dev/null >/dev/null 2>&1
          blinputs="$blinputs $inp"
-         echo "$(date +%T) brightness: backlight $4 on $inp (from $1)" >> /tmp/homehook.log
+         echo "$(date +%T) brightness: backlight $4 on $inp (from $1)" >> "$LOG"
        fi ;;
   esac
   case " $eyeinputs " in
@@ -231,7 +246,7 @@ bl_apply() {
     *) eyeinputs="$eyeinputs $inp"
        if [ "$3" != keep ]; then
          luna-send -n 1 luna://com.webos.settingsservice/setSystemSettings "{\"category\":\"picture\",\"settings\":{\"eyeComfortMode\":\"$3\"}}" </dev/null >/dev/null 2>&1
-         echo "$(date +%T) brightness: Eye Comfort $3 on $inp (from $1)" >> /tmp/homehook.log
+         echo "$(date +%T) brightness: Eye Comfort $3 on $inp (from $1)" >> "$LOG"
        fi ;;
   esac
 }
@@ -250,7 +265,7 @@ while true; do
   [ -n "$pwstate" ] && pwlast=$pwstate
   if [ "$woke" -eq 1 ]; then
     wakeuntil=$((now + WAKE_SECS)); last=0
-    echo "$(date +%T) wake (gap ${gap}s, power $pwstate)" >> /tmp/homehook.log
+    echo "$(date +%T) wake (gap ${gap}s, power $pwstate)" >> "$LOG"
     # before the foreground query: right after a wake each query can take seconds
     wake_wanted && [ "$pwstate" = Active ] && wake_open ""
     stop_preload
@@ -297,11 +312,11 @@ while true; do
   if [ -f "$VIDEO_FLAG" ] && [ -n "$front" ]; then vid=1; fi
   if [ -f "$NOSAVER_FLAG" ]; then
     case "$pw" in
-      *'"Screen Saver"'*) luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1; echo "$(date +%T) ended screensaver (screensaver off)" >> /tmp/homehook.log ;;
+      *'"Screen Saver"'*) luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1; echo "$(date +%T) ended screensaver (screensaver off)" >> "$LOG" ;;
     esac
   elif [ "$vid" -eq 1 ]; then
     case "$pw" in
-      *'"Screen Saver"'*) luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1; echo "$(date +%T) ended screensaver (video wallpaper)" >> /tmp/homehook.log ;;
+      *'"Screen Saver"'*) luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1; echo "$(date +%T) ended screensaver (video wallpaper)" >> "$LOG" ;;
     esac
   elif [ -f "$AMBIENT_FLAG" ] && target=$(me_target); then
     # Lumen's ambient screen (your photos) instead of LG's screensaver. While it is up, LG's screensaver still starts after its timer (nothing
@@ -316,7 +331,7 @@ while true; do
           from=""
           case "$app" in ''|$LGHOME|$FRAME) ;; *) [ -z "$front" ] && printf '%s' "$app" | grep -qE '^[A-Za-z0-9._-]+$' && from=",\"from\":\"$app\"" ;; esac
           r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$target\",\"params\":{\"view\":\"ambient\"$from}}" </dev/null 2>&1)
-          echo "$(date +%T) screensaver: ambient ($target) over ${app:-nothing}: $r" >> /tmp/homehook.log
+          echo "$(date +%T) screensaver: ambient ($target) over ${app:-nothing}: $r" >> "$LOG"
           sleep 1
           luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1
         fi
@@ -331,10 +346,10 @@ while true; do
           now=$(date +%s)
           if [ $((now - saverlast)) -ge 5 ]; then
             saverlast=$now
-            echo "$(date +%T) screensaver seen; foreground: $out" >> /tmp/homehook.log
+            echo "$(date +%T) screensaver seen; foreground: $out" >> "$LOG"
             case "$out" in
               *'"appId":"'$FRAME'"'*) ;;
-              *) r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$FRAME\",\"params\":{\"mode\":\"screensaver\"}}" </dev/null 2>&1); echo "$(date +%T) launch Frame: $r" >> /tmp/homehook.log; sleep 1 ;;
+              *) r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$FRAME\",\"params\":{\"mode\":\"screensaver\"}}" </dev/null 2>&1); echo "$(date +%T) launch Frame: $r" >> "$LOG"; sleep 1 ;;
             esac
             luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1
           fi

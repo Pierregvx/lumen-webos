@@ -30,7 +30,9 @@ import time
 
 KEYBINDS = '/home/root/.config/lginputhook/keybinds.json'
 LGINPUT_LOG = '/tmp/lginput-hook-lginput2.log'
-LUMEN = 'com.samrenfrew.lumen'
+LUMEN = 'com.samrenfrew.lumen'                 # the web Lumen: Films & series, the player, the IPTV Guide, « Ce soir ? »
+NATIVE = 'com.samrenfrew.lumen.native'
+HOME_MOUNT = '/var/lib/homehook/home-mount'    # the Lumen Home opens (home-setup.sh native-home on <id>, home-switch.sh)
 
 # name -> (code, what it is). From the TV's profile_keymap.json ("WebOS24 Key code map table V5.14"); the Magic Remote MR24 (paired
 # with this TV) has a few of them, the rest come from other LG remotes and are kept so a bind can name them.
@@ -84,14 +86,16 @@ def code_of(name):
 
 
 def action_of(name, value, lumen=LUMEN):
-	"""One entry of remote-binds.json -> Input Hook's action, or None for "lg" (no bind: LG's own behaviour)."""
+	"""One entry of remote-binds.json -> Input Hook's action, or None for "lg" (no bind: LG's own behaviour).
+	lumen:<view> opens the Lumen _lumen names; web:<view> always the web Lumen, for a view only it has."""
 	if value == 'lg': return None
 	if value == 'ignore': return {'action': 'ignore'}
 	if value == 'lumen': return {'action': 'launch', 'id': lumen}
-	if isinstance(value, str) and value.startswith('lumen:'):
-		view = value[6:]
-		if not VIEW.match(view): raise Fail('%s: bad Lumen view %r' % (name, view))
-		return {'action': 'launch', 'id': lumen, 'params': {'view': view}}
+	for prefix, target in (('lumen:', lumen), ('web:', LUMEN)):
+		if isinstance(value, str) and value.startswith(prefix):
+			view = value[len(prefix):]
+			if not VIEW.match(view): raise Fail('%s: bad Lumen view %r' % (name, view))
+			return {'action': 'launch', 'id': target, 'params': {'view': view}}
 	if isinstance(value, str) and value.startswith('app:'):
 		app = value[4:]
 		if not APP_ID.match(app): raise Fail('%s: bad app id %r' % (name, app))
@@ -100,13 +104,15 @@ def action_of(name, value, lumen=LUMEN):
 		return {'action': 'exec', 'command': value['exec']}
 	if isinstance(value, dict) and set(value) == {'replace'} and isinstance(value['replace'], str):
 		return {'action': 'replace', 'keycode': code_of(value['replace'])}
-	raise Fail('%s: cannot read %r (lg, ignore, lumen, lumen:<view>, app:<id>, {"exec": ...} or {"replace": <button>})' % (name, value))
+	raise Fail('%s: cannot read %r (lg, ignore, lumen, lumen:<view>, web:<view>, app:<id>, {"exec": ...} or {"replace": <button>})' % (name, value))
 
 
-def compile_binds(spec, current):
-	"""remote-binds.json -> the new keybinds.json. Buttons the spec leaves out keep what the TV has; GUIDE and LIST always do."""
+def compile_binds(spec, current, home=None):
+	"""remote-binds.json -> the new keybinds.json. Buttons the spec leaves out keep what the TV has; GUIDE and LIST always do.
+	_lumen is an app id, or "home": the Lumen the TV's home-mount names (`home`), the web Lumen if it names none."""
 	out = dict(current)
-	lumen = spec.get('_lumen', LUMEN)   # com.samrenfrew.lumen.native once Lumen Native replaces the web app
+	lumen = spec.get('_lumen', LUMEN)
+	if lumen == 'home': lumen = home if home in (LUMEN, NATIVE) else LUMEN
 	if not isinstance(lumen, str) or not APP_ID.match(lumen): raise Fail('_lumen: bad app id %r' % lumen)
 	for name, value in spec.items():
 		if name.startswith('_'): continue
@@ -124,7 +130,7 @@ def describe(action):
 	a = action.get('action')
 	if a == 'ignore': return 'nothing'
 	if a == 'launch':
-		target = {LUMEN: 'Lumen', LUMEN + '.native': 'Lumen Native'}.get(action.get('id'), action.get('id'))
+		target = {LUMEN: 'Lumen', NATIVE: 'Lumen Native'}.get(action.get('id'), action.get('id'))
 		view = (action.get('params') or {}).get('view')
 		return 'open %s%s' % (target, ' (%s)' % view if view else '')
 	if a == 'exec': return 'run: ' + action.get('command', '')[:90]
@@ -169,6 +175,9 @@ class TV:
 				with open(self._path(path)) as f: return f.read()
 			except FileNotFoundError: return ''
 		return self.run('cat %s 2>/dev/null || true' % shlex.quote(path))
+
+	def home_lumen(self):
+		return self.read(HOME_MOUNT).strip()
 
 	def binds(self):
 		text = self.read(KEYBINDS).strip()
@@ -249,7 +258,7 @@ def main(argv):
 	if cmd in ('plan', 'apply'):
 		spec = load_spec(rest[0] if rest else default_spec)
 		old = tv.binds()
-		new = compile_binds(spec, old)
+		new = compile_binds(spec, old, tv.home_lumen() if spec.get('_lumen') == 'home' else None)
 		lines = changes(old, new)
 		print('\n'.join(lines) if lines else 'No change: the TV already has these binds.')
 		if cmd == 'plan' or not lines: return 0

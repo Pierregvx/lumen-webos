@@ -44,6 +44,11 @@ python3 tools/tv/remote.py apply --yes --label source-inputs
 python3 tools/tv/remote.py restore keybinds.json.bak-avant-source-inputs --yes   # undo
 ```
 
+`remote-binds.json` names the Lumen with `"_lumen"`: an app id, or `home`, the one the TV's `/var/lib/homehook/home-mount` names (the
+web Lumen when there is none), so it agrees with `home-switch.sh` (`docs/home-and-power-on.md`). `lumen:<view>` opens that Lumen;
+`web:<view>` always opens the web Lumen, for the views only it has: LG Channels opens its IPTV Guide (`web:guide`) and Disney+ « Ce soir ? »
+(`web:tonight`).
+
 `apply` copies the old file to `keybinds.json.bak-avant-<label>` first (never over an existing copy) and replaces the file in one
 rename. Input Hook reloads it at once: the remote changes as soon as the file is written, so only with the owner's agreement.
 Tests against a fake TV folder: `python3 tools/tv/remote_test.py`.

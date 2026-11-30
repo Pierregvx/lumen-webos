@@ -23,7 +23,9 @@ export PATH="/bin:/sbin:/usr/bin:/usr/sbin:$PATH"
 
 HH="${HH:-/var/lib/homehook}"
 APPS="${APPS:-/media/developer/apps/usr/palm/applications}"
-ME="com.samrenfrew.lumen com.samrenfrew.lumen.dev"
+# every Lumen build Home and power-on may open: the web Lumen, Lumen Native (native/lumen) and the dev build. With no id given, the first
+# installed one, so the web Lumen stays the default; home-switch.sh moves both to one or the other by id.
+ME="com.samrenfrew.lumen com.samrenfrew.lumen.native com.samrenfrew.lumen.dev"
 LGHOME=com.webos.app.home
 STOCK="${STOCK:-/etc/palm/bootd.json}"
 OVERRIDE="${OVERRIDE:-/var/luna/preferences/bootd.json}"
@@ -183,6 +185,8 @@ take () {
   reread
   if [ "$(sam_type)" != web ]; then give_back; say "native-home: the app manager did not take the stand-in; LG Home is back"; return 1; fi
   for pid in $(lghome_pids); do kill "$pid" 2>/dev/null; done
+  # a stand-in page still open keeps the Lumen id it was written with: closed, so the next Home loads the new one (home-switch.sh)
+  $LUNA -n 1 luna://com.palm.webappmanager/killApp "{\"appId\":\"$LGHOME\"}" >/dev/null 2>&1
   return 0
 }
 

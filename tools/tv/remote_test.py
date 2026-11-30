@@ -98,6 +98,23 @@ class FakeTV(unittest.TestCase):
 		self.assertIn('HOME         773   open Lumen  ->  open Lumen Native', out)
 		self.assertIn('open Lumen Native (inputs)', out)
 
+	def test_home_follows_the_tvs_home_mount_and_web_views_stay_on_the_web_lumen(self):
+		os.makedirs(os.path.join(self.root, 'var/lib/homehook'))
+		with open(os.path.join(self.root, 'var/lib/homehook/home-mount'), 'w') as f: f.write('com.samrenfrew.lumen.native\n')
+		code, out, _ = run('--root', self.root, 'apply', '--yes', '--label', 'natif')
+		self.assertEqual(code, 0, out)
+		now = self.binds()
+		for code_ in ('773', '139', '1038', '241'): self.assertEqual(now[code_]['id'], 'com.samrenfrew.lumen.native', code_)
+		self.assertEqual(now['1043'], {'action': 'launch', 'id': 'com.samrenfrew.lumen', 'params': {'view': 'guide'}})
+		self.assertEqual(now['1042'], {'action': 'launch', 'id': 'com.samrenfrew.lumen', 'params': {'view': 'tonight'}})
+		self.assertEqual(now['362'], TV_NOW['362'], "watch.sh's GUIDE bind kept")
+		self.assertNotIn('LGCHANNELS', out, 'LG Channels already opens the web Guide')
+
+	def test_home_with_no_home_mount_is_the_web_lumen(self):
+		self.assertEqual(remote.compile_binds({'_lumen': 'home', 'HOME': 'lumen'}, {}, '')['773']['id'], 'com.samrenfrew.lumen')
+		self.assertEqual(remote.compile_binds({'_lumen': 'home', 'HOME': 'lumen'}, {}, 'evil;reboot')['773']['id'], 'com.samrenfrew.lumen')
+		self.assertIn('bad Lumen view', run('--root', self.root, 'plan', self.spec({'RED': 'web:x y'}))[2])
+
 	def test_history_names_the_codes(self):
 		code, out, _ = run('--root', self.root, 'history')
 		self.assertEqual(code, 0)
