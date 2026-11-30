@@ -327,6 +327,7 @@ extern "C" {
 extern "C" {
     pub fn lumen_text_line(font: *const c_char, other_script_font: *const c_char, px: c_int, letter_spacing: f32, feature: *const c_char, utf8: *const c_char, rgba: *mut *mut u8, w: *mut c_int, h: *mut c_int) -> c_int;
     pub fn lumen_text_free(rgba: *mut u8);
+    pub fn lumen_text_width(font: *const c_char, other_script_font: *const c_char, px: c_int, letter_spacing: f32, feature: *const c_char, utf8: *const c_char) -> c_int;
     pub fn lumen_local_time(unix_seconds: i64, out: *mut c_int);
     pub fn lumen_http_get(url: *const c_char, data: *mut *mut u8, len: *mut usize) -> c_long;
     pub fn lumen_http_request(url: *const c_char, key: *const c_char, post_json: *const c_char, data: *mut *mut u8, len: *mut usize) -> c_long;

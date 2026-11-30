@@ -212,6 +212,15 @@ Sizes: S (≤ 400 lines of Rust), M (400 to 1200), L (1200 to 2500), XL (more). 
 | W | Web: `jellyfin.json`, later the hand-over line | S | — | `app/` (built from the Mac) |
 | S | Server additions 1–7 | M | — | cine-pierro `server/` |
 
+**F3 and F4 done (2026-11-30, branch `native/images-text`).** `src/films/images.rs`: `Images::get(url, kind, w, h, focus scale)` gives the
+GPU picture or asks for it once; the URL asks for the drawn size (Jellyfin `fillWidth`/`fillHeight`/`quality`, `maxWidth`/`maxHeight` for a
+logo, TMDB's nearest width, `w`/`h` on `/api/tv/v1/img/…`); one worker fetches, decodes and cuts each picture to that size (averaged down,
+never up, premultiplied); `frame_done` after each frame sends at most one big picture (≥ 1 MB) or 2 MB of small ones to the GPU; posters,
+stills and logos share 16 MB, backdrops 2 × 1280 × 720; `let_go_all` frees everything (the screen calls it on hide and when the player
+opens). `src/layout.rs`: `fit`, `wrap` (spaces only break, so French no-break spaces hold; long words cut at the edge; a cut never parts a
+letter from its accent; N lines with "…"), `Layout` (widths and wraps kept, `draw_wrapped`), `label` (⚡ 🌙 🚫 🎬 📋 ⭐ ❌ become drawn marks,
+other emoji go). Widths come from `lumen_text_width` (shaping only). Test scene: `host-shot.sh out.png films-lab`.
+
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**
   - agent A: spike 0, then P1;

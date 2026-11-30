@@ -117,3 +117,27 @@ int lumen_text_line(const char *font_path, const char *other_script_font_path, i
 }
 
 void lumen_text_free(unsigned char *rgba) { free(rgba); }
+
+/* The advance lumen_text_line would give the line (its width less the padding), from shaping alone: nothing is drawn. -1 when a font is missing. */
+int lumen_text_width(const char *font_path, const char *other_script_font_path, int px, float letter_spacing, const char *feature, const char *utf8) {
+    enum { RUNS = 16 };
+    hb_feature_t wanted;
+    unsigned int wanted_count = feature && feature[0] && hb_feature_from_string(feature, -1, &wanted) ? 1 : 0;
+    int count = 0;
+    float width = 0;
+    for (int at = 0; utf8[at] && count < RUNS; count++) {
+        int other, end = run_end(utf8, at, &other);
+        Face *face = face_for(other ? other_script_font_path : font_path, px);
+        if (!face) return -1;
+        hb_buffer_t *buffer = hb_buffer_create();
+        hb_buffer_add_utf8(buffer, utf8, -1, (unsigned)at, end - at);
+        hb_buffer_guess_segment_properties(buffer);
+        hb_shape(face->font, buffer, wanted_count ? &wanted : NULL, wanted_count);
+        unsigned int n;
+        hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(buffer, &n);
+        for (unsigned int i = 0; i < n; i++) width += (float)pos[i].x_advance / 64 + letter_spacing;
+        hb_buffer_destroy(buffer);
+        at = end;
+    }
+    return count ? (int)width : 0;
+}

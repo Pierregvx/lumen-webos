@@ -1277,7 +1277,7 @@ impl SettingsScreen {
         if let Some(w) = self.measures.get(&key) {
             return *w;
         }
-        let w = d.fonts.line(text, style.px, style.weight, style.spacing_em * style.px as f32, style.feature).map_or(0.0, |l| l.advance as f32);
+        let w = d.fonts.width(text, style.px, style.weight, style.spacing_em * style.px as f32, style.feature).unwrap_or(0.0);
         if self.measures.len() > 4000 {
             self.measures.clear();
         }
@@ -1286,21 +1286,7 @@ impl SettingsScreen {
     }
 
     fn fit(&mut self, d: &Draw, text: &str, style: &Style, max: f32) -> String {
-        if self.measure(d, text, style) <= max {
-            return text.to_string();
-        }
-        let chars: Vec<char> = text.chars().collect();
-        let (mut lo, mut hi) = (0usize, chars.len());
-        while lo < hi {
-            let mid = (lo + hi).div_ceil(2);
-            let candidate: String = chars[..mid].iter().collect::<String>().trim_end().to_string() + "…";
-            if self.measure(d, &candidate, style) <= max {
-                lo = mid;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        chars[..lo].iter().collect::<String>().trim_end().to_string() + "…"
+        crate::layout::fit(&mut |s: &str| self.measure(d, s, style), text, max)
     }
 
     fn wrap(&mut self, d: &Draw, text: &str, style: &Style, width: f32, most: usize) -> Vec<String> {
@@ -1308,24 +1294,7 @@ impl SettingsScreen {
         if let Some(lines) = self.wraps.get(&key) {
             return lines.clone();
         }
-        let mut lines: Vec<String> = Vec::new();
-        let mut line = String::new();
-        for word in text.split_whitespace() {
-            let next = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-            if !line.is_empty() && self.measure(d, &next, style) > width {
-                lines.push(std::mem::replace(&mut line, word.to_string()));
-            } else {
-                line = next;
-            }
-        }
-        if !line.is_empty() {
-            lines.push(line);
-        }
-        if lines.len() > most {
-            let rest = lines[most - 1..].join(" ");
-            lines.truncate(most - 1);
-            lines.push(self.fit(d, &rest, style, width));
-        }
+        let lines = crate::layout::wrap(&mut |s: &str| self.measure(d, s, style), text, width, most);
         if self.wraps.len() > 400 {
             self.wraps.clear();
         }
