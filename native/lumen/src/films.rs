@@ -24,6 +24,22 @@ pub fn launch_payload() -> Value {
     json!({"id": WEB_LUMEN, "params": {"view": "films", "from": APP_ID}})
 }
 
+/** The web Lumen on its Settings > Films & series (Jellyfin, Seerr, the picks server, Play in…), which stay in the web Lumen. */
+pub fn settings_payload() -> Value {
+    json!({"id": WEB_LUMEN, "params": {"view": "settings", "page": "media", "from": APP_ID}})
+}
+
+/** Settings > Films & series…: opens that page of the web Lumen, so a lost Jellyfin sign-in can be put back from here. */
+pub fn open_settings() {
+    note!("open the films & series settings in {}", WEB_LUMEN);
+    bus::call(LAUNCH, settings_payload(), 6000, |reply| {
+        if let Err(why) = reply {
+            note!("films & series settings: {}", why);
+            crate::toast("The web Lumen did not open".into(), true);
+        }
+    });
+}
+
 pub fn open() {
     note!("open films & series in {}", WEB_LUMEN);
     bus::call(LAUNCH, launch_payload(), 6000, |reply| {
@@ -48,6 +64,11 @@ mod tests {
         let from = payload["params"]["from"].as_str().unwrap();
         // the web Lumen keeps a from only if it looks like an app id (app/src/lib/launchParams.ts, APP_ID)
         assert!(!from.is_empty() && from.len() <= 128 && from.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)));
+    }
+
+    #[test]
+    fn the_settings_row_opens_the_web_lumens_films_and_series_page() {
+        assert_eq!(settings_payload(), json!({"id": "com.samrenfrew.lumen", "params": {"view": "settings", "page": "media", "from": "com.samrenfrew.lumen.native"}}));
     }
 
     #[test]

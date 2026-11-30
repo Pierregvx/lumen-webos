@@ -48,6 +48,19 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] Switching between the web Lumen and Lumen Native (2026-11-30, branch `native/scripts-switch`) **(verify)**:
+      `sh /var/lib/homehook/home-switch.sh native` then `web` (`docs/home-and-power-on.md`). Tested against fake folders only
+      (`tools/tv/switch_test.sh`, `tools/tv/remote_test.py`). Check on the TV: after `native`, Home, Exit and Back open Lumen Native (the
+      stand-in page is closed so it reloads with the new id), the gear, Prime and Source open its panels, LG Channels and GUIDE still open
+      the web Lumen's Guide, Disney+ the web « Ce soir ? »; a wake from standby after a film in the web Lumen opens Lumen Native; after a
+      reboot, power-on opens it. Then `web` puts every button back as it was (`cmp` with `keybinds.json.bak-avant-native`).
+- [ ] Lumen Native's Settings guard rails (2026-11-30, branch `native/scripts-switch`) **(verify)**: no "Old Lumen" row and no
+      `retire-web` verb anywhere, Side apps hidden; Settings > Films & series… opens the web Lumen with
+      `{"view":"settings","page":"media","from":"com.samrenfrew.lumen.native"}` (needs the web side, lot W); Home Screen > Resume picture
+      writes `resumePicture` as the web does; System > LG Home touches `/tmp/allow_lg_home` and opens `com.webos.app.home` (with the Home
+      takeover mounted, that is the stand-in, which opens Lumen again, as from the web Lumen); Home and Power shows "Web Lumen" when Home
+      is the web one, and OK then moves Home here rather than off. Seen in host shots; `cargo test` covers the rest.
+
 - [ ] Lumen Native's Films & series tile (2026-11-29, branch `native/films-tile`) **(verify)**: the tile (`native/lumen/src/films.rs`, id
       `lumen:media`, the web Lumen's own, so it keeps its place in `appIds`) shows only while `com.samrenfrew.lumen` is installed and opens
       it with `{"view":"films","from":"com.samrenfrew.lumen.native"}`. The web Lumen opens on Films & series, cold or already running, and

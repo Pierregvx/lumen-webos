@@ -20,29 +20,21 @@ pub const PICTURE_MODES: [&str; 7] = ["vivid", "normal", "eco", "cinema", "sport
 pub const SLEEP_MINUTES: [&str; 9] = ["off", "10", "20", "30", "60", "90", "120", "180", "240"];
 pub const SOUND_MODES: [&str; 7] = ["standard", "news", "movie", "music", "sports", "game", "aiSound"];
 const NATIVE_DIR: &str = "/media/developer/apps/usr/palm/applications/com.samrenfrew.lumen.native";
-const TV_SCRIPTS: [&str; 7] = ["watch.sh", "stadia.sh", "resume.sh", "home-setup.sh", "privacy.sh", "gear.sh", "home.sh"];
+const TV_SCRIPTS: [&str; 8] = ["watch.sh", "stadia.sh", "resume.sh", "home-setup.sh", "privacy.sh", "gear.sh", "home.sh", "home-switch.sh"];
 const BOOT_DIR: &str = "/var/lib/webosbrew/init.d";
 const BOOT_HOOK: &str = "/var/lib/webosbrew/init.d/60-homehook";
 const DEV_APPS: &str = "/media/developer/apps/usr/palm/applications";
 const WEB_APPS: [&str; 3] = ["com.samrenfrew.lumen", "com.samrenfrew.lumen.guide", "com.samrenfrew.lumen.quick"];
 pub const SIDE_APPS: [&str; 1] = ["com.samrenfrew.lumen.native.overlay"];
-const HOME_ACTIONS: [(&str, &str); 15] = [
-    ("overlayGuideOn", "overlay guide on"),
-    ("overlayGuideOff", "overlay guide off"),
-    ("overlayQuickOn", "overlay quick on"),
-    ("overlayQuickOff", "overlay quick off"),
-    ("overlaySaverOn", "overlay saver on"),
-    ("overlaySaverOff", "overlay saver off"),
-    ("overlayDockOn", "overlay dock on"),
-    ("overlayDockOff", "overlay dock off"),
-    ("retireSide", "retire-side"),
+// only what this TV's tools/tv/home-setup.sh has: nothing here uninstalls the web Lumen, which keeps Films & series (no retire-web)
+const HOME_ACTIONS: [(&str, &str); 4] = [
     ("nativeOn", "native-home on com.samrenfrew.lumen.native"),
     ("nativeOff", "native-home off"),
     ("powerOnOn", "power-on on com.samrenfrew.lumen.native"),
     ("powerOnOff", "power-on off"),
-    ("lgHome", "lg-home"),
-    ("retireWeb", "retire-web"),
 ];
+const ALLOW_LG_HOME: &str = "touch /tmp/allow_lg_home";
+const LG_HOME: &str = "com.webos.app.home";
 const PRIVACY_ACTIONS: [(&str, &str); 12] = [
     ("agreementsOff", "agreements off"),
     ("agreementsRestore", "agreements restore"),
@@ -296,7 +288,7 @@ fn tv_status_command(app_dir: &str) -> Option<String> {
 
 fn web_state_command() -> String {
     let files: Vec<String> = WEB_APPS.iter().map(|id| format!("{DEV_APPS}/{id}/appinfo.json")).collect();
-    format!("w=none; for f in {}; do [ -f $f ] && w=installed; done; [ -f {HOMEHOOK}/retire-web ] && w=pending; echo web=$w", files.join(" "))
+    format!("w=none; for f in {}; do [ -f $f ] && w=installed; done; echo web=$w", files.join(" "))
 }
 
 fn install_tv_scripts_command(app_dir: &str) -> Option<String> {
@@ -505,6 +497,13 @@ pub fn home_setup(action: &str, then: impl FnOnce(Result<String, String>) + Send
     run(home_setup_command(action), 20000, then);
 }
 
+/// LG Home, as the web Lumen opens it (app/src/lib/launch.ts): the flag lets it open once past watch.sh, then a plain launch
+pub fn open_lg_home(then: impl FnOnce(Result<String, String>) + Send + 'static) {
+    run(Some(ALLOW_LG_HOME.to_string()), 4000, move |_| {
+        bus::call(crate::LAUNCH, json!({ "id": LG_HOME }), 6000, move |reply| then(reply.map(|_| "Opening LG Home".to_string())));
+    });
+}
+
 pub fn privacy(action: &str, then: impl FnOnce(Result<String, String>) + Send + 'static) {
     run(privacy_command(action), 30000, then);
 }
@@ -701,6 +700,11 @@ mod tests {
         assert_eq!(privacy_command("hosts on; reboot"), None);
         assert_eq!(home_setup_command("nativeOn").as_deref(), Some("sh /var/lib/homehook/home-setup.sh native-home on com.samrenfrew.lumen.native 2>&1; true"));
         assert_eq!(home_setup_command("native-home on com.samrenfrew.lumen"), None);
+        for gone in ["retireWeb", "retireSide", "lgHome", "overlayGuideOff", "overlayDockOn"] {
+            assert_eq!(home_setup_command(gone), None, "{gone}");
+        }
+        assert!(HOME_ACTIONS.iter().all(|(_, verb)| !verb.contains("retire") && !verb.contains("remove")));
+        assert!(!web_state_command().contains("retire"));
     }
 
     #[test]

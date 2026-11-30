@@ -474,7 +474,6 @@ impl SettingsScreen {
             .collect();
         let tv_dir = if cfg!(feature = "webos") { NATIVE_DIR.to_string() } else { d.app_dir.clone() };
         tv::read_tv(&self.live, &tv_dir);
-        tv::read_side(&self.live, self.online);
         tv::read_inputs(&self.live);
         tv::read_immich(&self.live);
     }
@@ -667,18 +666,26 @@ impl SettingsScreen {
                     tabs.push((Tab::Channels, "Channels", opts::GUIDE));
                 }
                 let groups: Vec<_> = GROUPS.iter().filter(|g| g.0 == Group::Wallpaper || all.iter().any(|o| o.group == g.0)).collect();
-                let focus = self.focus();
-                let glyph = if focus < tabs.len() { tabs[focus].2 } else { groups.get(focus - tabs.len()).map_or(opts::GEAR, |g| g.2) };
                 let mut rows = Vec::new();
                 let mut acts = Vec::new();
-                for (tab, label, _) in tabs {
+                let mut glyphs = Vec::new();
+                for (tab, label, glyph) in tabs {
                     rows.push(Row { label: label.into(), value: None, chevron: true, ticked: None });
                     acts.push(Activate::Push(Page::Grid(tab), 0));
+                    glyphs.push(glyph);
+                }
+                // Films & series lives in the web Lumen: one row that opens its page there, under the tabs
+                if let Some(films) = all.iter().find(|o| o.id == opts::FILMS_SETTINGS) {
+                    rows.push(Row { label: films.label.clone(), value: None, chevron: false, ticked: None });
+                    acts.push(Activate::Option(opts::FILMS_SETTINGS));
+                    glyphs.push(opts::FILM);
                 }
                 for g in groups {
                     rows.push(Row { label: g.1.into(), value: None, chevron: true, ticked: None });
                     acts.push(Activate::Push(Page::Group(g.0), 0));
+                    glyphs.push(g.2);
                 }
+                let glyph = glyphs.get(self.focus()).copied().unwrap_or(opts::GEAR);
                 Some(ListPage { title: "Settings".into(), glyph, descriptions: vec![String::new(); rows.len()], rows, acts })
             }
             Page::Group(group) => {
@@ -847,6 +854,14 @@ impl SettingsScreen {
                 Outcome::Stay
             }
             "restore-backup" => Outcome::Restore,
+            "lg-home" => {
+                tv::run_job(&live, id, &dir, |done| root::open_lg_home(done));
+                Outcome::Stay
+            }
+            opts::FILMS_SETTINGS => {
+                crate::films::open_settings();
+                Outcome::Stay
+            }
             "glass-lab" => Outcome::GlassLab,
             "tv-scripts" => match state {
                 None => Outcome::Toast((if cfg!(feature = "webos") { "Still checking the TV" } else { "Only on the TV" }).into(), false),
@@ -894,25 +909,14 @@ impl SettingsScreen {
         if !s.scripts_ready() {
             return Outcome::Toast("Install the TV scripts first, in Settings > System > TV scripts.".into(), false);
         }
-        let lumen = |app: &str| ["com.samrenfrew.lumen", "com.samrenfrew.lumen.dev", "com.samrenfrew.lumen.native"].contains(&app);
         let action = match id {
             "tv-restart" => {
                 tv::run_job(live, id, dir, |done| root::reboot(move |r| done(r.map(|_| "Restarting the TV".to_string()))));
                 return Outcome::Stay;
             }
-            "lg-home" => "lgHome",
-            "retire-web" if s.web == "pending" => return Outcome::Toast("The old Lumen goes when the TV next restarts".into(), false),
-            "retire-web" => "retireWeb",
-            "overlay-guide" if !s.overlay_off.iter().any(|f| f == "guide") => "overlayGuideOff",
-            "overlay-guide" => "overlayGuideOn",
-            "overlay-quick" if !s.overlay_off.iter().any(|f| f == "quick") => "overlayQuickOff",
-            "overlay-quick" => "overlayQuickOn",
-            "overlay-saver" if !s.overlay_off.iter().any(|f| f == "saver") => "overlaySaverOff",
-            "overlay-saver" => "overlaySaverOn",
-            "overlay-dock" if !s.overlay_off.iter().any(|f| f == "dock") => "overlayDockOff",
-            "overlay-dock" => "overlayDockOn",
-            "tv-home" if lumen(&s.home) => "nativeOff",
-            "tv-power-on" if lumen(&s.power_on) => "powerOnOff",
+            // on this Lumen: OK turns it off; elsewhere, the web Lumen included, OK moves it here: never off by mistake
+            "tv-home" if s.home == crate::APP_ID => "nativeOff",
+            "tv-power-on" if s.power_on == crate::APP_ID => "powerOnOff",
             "tv-home" => "nativeOn",
             "tv-power-on" => "powerOnOn",
             "privacy-agreements" if s.agreements == Some(0) && !s.backup => return Outcome::Toast("Already withdrawn. LG's own menus can give them again.".into(), false),
@@ -931,7 +935,7 @@ impl SettingsScreen {
             "privacy-updates" => "updatesOn",
             _ => return Outcome::Stay,
         };
-        if ["tv-home", "tv-power-on", "lg-home", "retire-web"].contains(&id) || id.starts_with("overlay-") {
+        if ["tv-home", "tv-power-on"].contains(&id) {
             tv::run_job(live, id, dir, move |done| root::home_setup(action, done));
         } else {
             tv::run_job(live, id, dir, move |done| root::privacy(action, done));
@@ -1901,14 +1905,18 @@ mod tests {
             (w["page"].as_str().unwrap_or("").to_string(), w["focused"][0]["part"].as_str().unwrap_or("").to_string(), w["focused"][0]["label"].as_str().unwrap_or("").to_string())
         };
         assert_eq!(at(&mut screen), ("settings".into(), "slist__row--focused".into(), "Apps".into()));
-        for key in [Key::Down, Key::Down, Key::Down, Key::Ok] {
+        for key in [Key::Down, Key::Down] {
+            screen.react(key, 0);
+        }
+        assert_eq!(at(&mut screen).2, "Films & series…", "Films & series under the tabs");
+        for key in [Key::Down, Key::Down, Key::Ok] {
             screen.react(key, 0);
         }
         assert_eq!(at(&mut screen), ("Wallpaper".into(), "slist__row--focused".into(), "Wallpaper type".into()));
         screen.react(Key::Back, 0);
-        screen.react(Key::Up, 0);
-        screen.react(Key::Up, 0);
-        screen.react(Key::Up, 0);
+        for _ in 0..4 {
+            screen.react(Key::Up, 0);
+        }
         screen.react(Key::Ok, 0);
         assert_eq!(at(&mut screen).0, "apps");
         assert_eq!(at(&mut screen).1, "tile--focused");
