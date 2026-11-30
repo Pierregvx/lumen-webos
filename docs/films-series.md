@@ -55,7 +55,8 @@ cancels. A library title is kept by its Jellyfin id (an episode rates its series
   60 days, each with its day on its poster; a series already shown with a New season badge is left out), then **Not watched yet** (what is
   here and was never begun, the latest added first, 40 at most; the plugin's list when it gives one, else Jellyfin's, without what Resume
   shows or this TV rated), then Recently added, Films, Series, then the six best-filled genres. OK twice plays (see the buttons below).
-- **Discover**: Seerr's trending, popular and upcoming films. Badges: Available (in the library: Play plays it), Requested, a percentage
+- **Discover**: Seerr's trending, popular and upcoming films (through Ciné Pierro's plugin: its rows in the page's order, with « Pour tes
+  goûts », the person's three taste rows of the day, just before Trending). Badges: Available (in the library: Play plays it), Requested, a percentage
   while it downloads. Request on a title that is not in the library asks for it; a series opens a panel: All seasons, or tick seasons and
   Request.
 - **Search**: OK on the field brings up the TV's keyboard (or speak into the remote). Results from both servers in one row, 400 ms after the
