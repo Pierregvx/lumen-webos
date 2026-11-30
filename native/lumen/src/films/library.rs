@@ -2,7 +2,8 @@
 // library is read first (its rows, then its own labelled rows such as « Tes séries reviennent »); when it fails, or none is on, Lumen
 // reads Jellyfin itself (jellyfin.rs). « Not watched yet » comes from Jellyfin when the plugin leaves it out.
 //
-// The order on screen: Resume, the plugin's own rows, Not watched yet, Recently added, Films, Series. An empty row is left out.
+// The order on screen: Resume, the plugin's own rows, Not watched yet, Recently added, Films, Series. An empty row is left out. A plugin
+// that gives its library as labelled rows (`LibraryRows::rows`, plugin API v2) has its own order, its `rows()` still after Resume.
 //
 // A row's titles become `Card`s here, on the worker: the pictures' addresses are made once, with the Jellyfin sign-in, so the draw
 // thread only reads them.
@@ -42,9 +43,16 @@ impl Card {
         Card {
             key: format!("jf:{}", it.id),
             title: it.title.clone(),
-            poster: picture(Picture::Poster).or_else(|| it.poster_url.clone()),
-            backdrop: picture(Picture::Backdrop).or_else(|| if it.kind == ItemKind::Episode { picture(Picture::Still) } else { None }),
-            logo: picture(Picture::Logo).or_else(|| it.logo_url.clone()),
+            // a plugin's whole addresses first (its server sizes and signs them: `picture_headers`), else Jellyfin's
+            poster: it.poster_url.clone().or_else(|| picture(Picture::Poster)),
+            backdrop: it.backdrop_url.clone().or_else(|| picture(Picture::Backdrop)).or_else(|| {
+                if it.kind == ItemKind::Episode {
+                    it.still_url.clone().or_else(|| picture(Picture::Still))
+                } else {
+                    None
+                }
+            }),
+            logo: it.logo_url.clone().or_else(|| picture(Picture::Logo)),
             item: Some(it.clone()),
             ..Card::default()
         }
@@ -85,6 +93,29 @@ impl Card {
 
     pub fn quality(&self) -> Option<MediaQuality> {
         self.item.as_ref().and_then(|i| i.quality).or_else(|| self.known().and_then(|t| t.quality))
+    }
+
+    /// the plugin's own facts' line (plugin API v2): the record's, the item's, the row's title's
+    pub fn facts_line(&self) -> Option<&str> {
+        let record = self.record.as_ref().and_then(|t| t.facts.as_deref());
+        let item = self.item.as_ref().and_then(|i| i.facts.as_deref());
+        let row = self.catalog.as_ref().and_then(|t| t.facts.as_deref());
+        [record, item, row].into_iter().flatten().find(|s| !s.trim().is_empty())
+    }
+
+    /// the plugin's own « 4K · Dolby Vision · Atmos · VF »
+    pub fn quality_text(&self) -> Option<&str> {
+        self.item.as_ref().and_then(|i| i.quality_line.as_deref()).or_else(|| self.known().and_then(|t| t.quality_line.as_deref())).filter(|s| !s.trim().is_empty())
+    }
+
+    /// the plugin's own scores' line
+    pub fn scores_line(&self) -> Option<&str> {
+        self.known().and_then(|t| t.scores_line.as_deref()).filter(|s| !s.trim().is_empty())
+    }
+
+    /// the plugin's « 3 Oscars · Palme d'or »
+    pub fn awards_line(&self) -> Option<&str> {
+        self.known().and_then(|t| t.awards_line.as_deref()).filter(|s| !s.trim().is_empty())
     }
 
     /// how far through, for a title begun and not finished
@@ -136,9 +167,28 @@ pub fn shelves_of_rows(rows: &[Row], prefix: &str) -> Vec<Shelf> {
         .collect()
 }
 
-/// The Library tab in order: Resume, the plugin's rows, Not watched yet, Recently added, Films, Series; empty rows left out.
+/// Lumen's words for its own rows' ids
+fn own_label(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "resume" => RESUME,
+        "unwatched" => UNWATCHED,
+        "latest" => LATEST,
+        "movies" => MOVIES,
+        "series" => SERIES,
+        _ => return None,
+    })
+}
+
+/// The Library tab in order: Resume, the plugin's rows, Not watched yet, Recently added, Films, Series; empty rows left out. A plugin
+/// that gives its own labelled rows (plugin API v2) has them in its order, with its `extra` rows after Resume.
 pub fn shelves(rows: &LibraryRows, extra: &[Row], j: Option<&Jellyfin>) -> Vec<Shelf> {
     let of = |id: &str, label: &str, items: &[MediaItem]| Shelf { id: id.into(), label: label.into(), cards: items.iter().map(|it| Card::of_item(it, j)).collect() };
+    if let Some(given) = rows.rows.as_ref().filter(|r| r.iter().any(|row| !row.items.is_empty())) {
+        let mut all: Vec<Shelf> = given.iter().map(|r| of(&r.id, own_label(&r.id).unwrap_or(&r.label), &r.items)).filter(|s| !s.cards.is_empty()).collect();
+        let at = all.iter().position(|s| s.id == "resume").map_or(0, |i| i + 1);
+        all.splice(at..at, shelves_of_rows(extra, "lib:"));
+        return all;
+    }
     let mut all = vec![of("resume", RESUME, &rows.resume)];
     all.extend(shelves_of_rows(extra, "lib:"));
     all.push(of("unwatched", UNWATCHED, rows.unwatched.as_deref().unwrap_or(&[])));
@@ -179,7 +229,7 @@ pub fn read_with(
         None => (None, Vec::new()),
     };
     if let Some(Ok(mut rows)) = from_plugin {
-        if rows.unwatched.is_none() {
+        if rows.unwatched.is_none() && rows.rows.is_none() {
             rows.unwatched = core_unwatched();
         }
         return Ok(Read { rows, extra, from: "plugin" });
@@ -335,6 +385,7 @@ pub fn fixture(dir: &str) -> Vec<Shelf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lumen_plugin_api::ItemRow;
     use std::cell::Cell;
 
     fn item(id: &str, title: &str) -> MediaItem {
@@ -348,6 +399,7 @@ mod tests {
             movies: vec![item(&format!("{tag}m"), "M")],
             series: vec![item(&format!("{tag}s"), "S")],
             unwatched: None,
+            rows: None,
         }
     }
 
@@ -404,6 +456,39 @@ mod tests {
         r.series.clear();
         let ids: Vec<String> = shelves(&r, &[coming_back()], None).into_iter().map(|s| s.id).collect();
         assert_eq!(ids, ["resume", "lib:coming", "unwatched", "latest", "movies"]);
+    }
+
+    #[test]
+    fn a_plugins_own_rows_keep_its_order_with_its_extra_rows_after_resume() {
+        let mut r = rows("x");
+        r.rows = Some(vec![
+            ItemRow { id: "resume".into(), label: "En cours".into(), items: vec![item("r", "R")], wide: true },
+            ItemRow { id: "latest".into(), label: "Ajoutés récemment".into(), items: vec![item("l", "L")], wide: false },
+            ItemRow { id: "empty".into(), label: "Rien".into(), items: vec![], wide: false },
+            ItemRow { id: "genre:Drame".into(), label: "Drame".into(), items: vec![item("d", "D")], wide: false },
+        ]);
+        let got: Vec<(String, String)> = shelves(&r, &[coming_back()], None).into_iter().map(|s| (s.id, s.label)).collect();
+        let want = [("resume", RESUME), ("lib:coming", "Tes séries reviennent"), ("latest", LATEST), ("genre:Drame", "Drame")];
+        assert_eq!(got, want.map(|(a, b)| (a.to_string(), b.to_string())));
+        // with its own rows, Jellyfin's « Not watched yet » is not read
+        let read = read_with(Some((Ok(r), vec![])), &|| panic!("not read"), &|| panic!("not read")).unwrap();
+        assert_eq!(read.rows.unwatched, None);
+    }
+
+    #[test]
+    fn a_plugins_whole_picture_addresses_win_over_jellyfins() {
+        let j = Jellyfin { url: "http://jellyfin.example:8096".into(), ..Jellyfin::default() };
+        let it = MediaItem {
+            id: "e".into(),
+            kind: ItemKind::Episode,
+            primary_of: Some("s".into()),
+            poster_url: Some("http://cine.example/api/tv/v1/img/jf/s/primary".into()),
+            still_url: Some("http://cine.example/api/tv/v1/img/jf/e/primary".into()),
+            ..MediaItem::default()
+        };
+        let card = Card::of_item(&it, Some(&j));
+        assert_eq!(card.poster.as_deref(), Some("http://cine.example/api/tv/v1/img/jf/s/primary"));
+        assert_eq!(card.backdrop.as_deref(), Some("http://cine.example/api/tv/v1/img/jf/e/primary"));
     }
 
     #[test]

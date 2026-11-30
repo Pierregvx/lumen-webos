@@ -4,9 +4,9 @@
 //! implements the same `PlaySource`) plays it. A play's reports and subtitles go back to whoever opened it. docs/plans/native-films.md, P1/P2.
 
 use super::episodes::{self, About, Episode};
-use super::next;
+use super::next::{self, Segments};
 use crate::plugins::{self, Outcome};
-use lumen_plugin_api::{AudioChoice, Context, Play, PlayAsk, PlaySource, SavedChoice, SubtitleLoad, SubtitleState, SubtitleTrack};
+use lumen_plugin_api::{AudioChoice, Context, Episodes, NextUp, Play, PlayAsk, PlaySource, SavedChoice, SubtitleLoad, SubtitleState, SubtitleTrack};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
@@ -55,6 +55,8 @@ pub struct Audio {
     pub label: String,
     pub lang: Option<String>,
     pub is_default: bool,
+    /// its place among the file's audio tracks, when the source says (plugin API v2): the pipeline's index when it names no languages
+    pub ordinal: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -117,7 +119,7 @@ impl Stream {
             title_id: if title_id.is_empty() { play.item_id.clone() } else { title_id.to_string() },
             start_ms: (play.start.max(0.0) * 1000.0) as u64,
             runtime_ms: (play.runtime > 0.0).then(|| (play.runtime * 1000.0) as u64),
-            audio: play.audio.iter().map(|a| Audio { index: a.index, label: a.label.clone(), lang: lang_of(&a.lang), is_default: a.is_default }).collect(),
+            audio: play.audio.iter().map(|a| Audio { index: a.index, label: a.label.clone(), lang: lang_of(&a.lang), is_default: a.is_default, ordinal: a.ordinal }).collect(),
             audio_index: play.audio_index,
             subs: play
                 .subs
@@ -169,6 +171,8 @@ pub trait PluginCalls: Send + Sync {
     fn stop(&self, play_id: String, position_s: f64) -> Option<Result<bool, String>>;
     fn choices(&self, title_id: String, file_id: String) -> Option<Result<Option<SavedChoice>, String>>;
     fn keep(&self, keep: Keep);
+    /// a series' episodes (`PlaySource::episodes`, plugin API v2); `Some(Ok(None))`: not the plugin's to give
+    fn episodes(&self, series_id: String) -> Option<Result<Option<Episodes>, String>>;
 }
 
 /// A choice sent to the plugin's `ChoiceStore`, which decides when to save it.
@@ -224,6 +228,10 @@ impl PluginCalls for Registered {
     fn choices(&self, title_id: String, file_id: String) -> Option<Result<Option<SavedChoice>, String>> {
         let r = plugins::registry()?;
         waited(|then| r.choices("player.choices", move |s, cx| s.load(cx, &title_id, &file_id), then))
+    }
+    fn episodes(&self, series_id: String) -> Option<Result<Option<Episodes>, String>> {
+        let r = plugins::registry()?;
+        waited(|then| r.player("player.episodes", move |p, cx| p.episodes(cx, &series_id), then))
     }
     fn keep(&self, keep: Keep) {
         let Some(r) = plugins::registry() else { return };
@@ -357,10 +365,30 @@ impl Sources for Lumen {
     fn about(&self, stream: &Stream) -> Result<About, String> {
         use crate::jellyfin::{self, Picture};
         let cx = &self.core_cx;
-        let segments = jellyfin::media_segments(cx, &stream.item_id).map(|v| next::segments_of(&v)).unwrap_or_default();
+        // a plugin's play may say it all (plugin API v2): its segments, the next episode, the series' episodes
+        let given = match &stream.by {
+            By::Plugin(play) => Some(&**play),
+            By::Core(_) => None,
+        };
+        let given_segments = given.and_then(|p| p.segments).map(|s| Segments { intro: s.intro, outro_start: s.credits });
+        let next_up = given.and_then(|p| p.next.as_ref()).map(next_up_of);
+        if let Some(play) = given {
+            match &play.series_id {
+                Some(series_id) => {
+                    if let Some(list) = noted("episodes", self.plugin.episodes(series_id.clone())).flatten() {
+                        let segments = given_segments.unwrap_or_else(|| jellyfin::media_segments(cx, &stream.item_id).map(|v| next::segments_of(&v)).unwrap_or_default());
+                        return Ok(About { series: play.title.clone().unwrap_or_default(), episodes: episodes_of(&list), segments, next_up });
+                    }
+                }
+                // a film the plugin knows the segments of
+                None if given_segments.is_some() => return Ok(About { segments: given_segments.unwrap_or_default(), next_up, ..About::default() }),
+                None => {}
+            }
+        }
+        let segments = given_segments.unwrap_or_else(|| jellyfin::media_segments(cx, &stream.item_id).map(|v| next::segments_of(&v)).unwrap_or_default());
         let item = jellyfin::item(cx, &stream.item_id).map_err(|e| e.message)?;
         let Some(series_id) = item.as_ref().and_then(|it| it.series_id.clone()).filter(|_| item.as_ref().is_some_and(|it| it.kind == lumen_plugin_api::ItemKind::Episode)) else {
-            return Ok(About { segments, ..About::default() });
+            return Ok(About { segments, next_up, ..About::default() });
         };
         let signed = crate::jellyfin::sign_in();
         let seasons = jellyfin::episodes(cx, &series_id).map_err(|e| e.message)?;
@@ -379,8 +407,36 @@ impl Sources for Lumen {
                 id: e.id,
             })
             .collect();
-        Ok(About { series: item.map(|it| it.title).unwrap_or_default(), episodes, segments })
+        Ok(About { series: item.map(|it| it.title).unwrap_or_default(), episodes, segments, next_up })
     }
+}
+
+/// A plugin's list as the player's: seasons in order, specials (season 0) left out unless there is nothing else; the bar's « S2 E4 · Name »
+pub fn episodes_of(list: &Episodes) -> Vec<Episode> {
+    let regular = list.seasons.iter().any(|s| s.number > 0 && !s.episodes.is_empty());
+    list.seasons
+        .iter()
+        .filter(|s| !regular || s.number > 0)
+        .flat_map(|s| &s.episodes)
+        .map(|e| Episode {
+            id: e.id.clone(),
+            season: e.season,
+            number: e.number,
+            name: e.name.clone(),
+            label: match e.number {
+                Some(n) => format!("S{} E{n} · {}", e.season, e.name),
+                None => e.name.clone(),
+            },
+            minutes: e.minutes,
+            played: e.watched,
+            progress: e.progress,
+            still: e.still_url.clone(),
+        })
+        .collect()
+}
+
+fn next_up_of(n: &NextUp) -> Episode {
+    Episode { id: n.id.clone(), name: n.label.clone(), label: n.label.clone(), still: n.still_url.clone(), ..Episode::default() }
 }
 
 /// One plugin called directly, with no registry (tests).
@@ -409,6 +465,9 @@ impl PluginCalls for Direct {
     }
     fn choices(&self, title_id: String, file_id: String) -> Option<Result<Option<SavedChoice>, String>> {
         Some(self.plugin.choices()?.load(&self.cx, &title_id, &file_id).map_err(|e| e.message))
+    }
+    fn episodes(&self, series_id: String) -> Option<Result<Option<Episodes>, String>> {
+        Some(self.plugin.player()?.episodes(&self.cx, &series_id).map_err(|e| e.message))
     }
     fn keep(&self, keep: Keep) {
         let Some(store) = self.plugin.choices() else { return };
@@ -440,11 +499,11 @@ pub mod tests {
             runtime: 3300.0,
             audio_index: Some(3),
             audio: vec![
-                AudioTrack { index: 2, label: "Français E-AC3 5.1".into(), lang: "fre".into(), is_default: true },
-                AudioTrack { index: 3, label: "English E-AC3 5.1".into(), lang: "eng".into(), is_default: false },
+                AudioTrack { index: 2, label: "Français E-AC3 5.1".into(), lang: "fre".into(), is_default: true, ordinal: None },
+                AudioTrack { index: 3, label: "English E-AC3 5.1".into(), lang: "eng".into(), is_default: false, ordinal: None },
             ],
             subs: vec![PlaySubtitle { index: 5, label: "English".into(), lang: "eng".into(), is_default: false, is_forced: false, path: "/subs/5.vtt".into() }],
-            coming: None,
+            ..Play::default()
         }
     }
 

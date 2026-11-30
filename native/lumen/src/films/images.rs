@@ -167,7 +167,17 @@ pub fn sized(picture: Decoded, kind: Kind, w: u32, h: u32) -> Decoded {
 /// Where a picture's bytes come from: the network for http(s), else a file (fixtures, the store)
 fn fetched(url: &str) -> Result<Vec<u8>, String> {
     if url.starts_with("http://") || url.starts_with("https://") {
-        crate::util::http_get(url)
+        // a plugin's server signs its own pictures (plugin API v2: `picture_headers`)
+        let headers = crate::plugins::registry().map(|r| r.picture_headers(url)).unwrap_or_default();
+        if headers.is_empty() {
+            return crate::util::http_get(url);
+        }
+        let request = lumen_plugin_api::HttpRequest { method: "GET".into(), url: url.to_string(), headers, body: None };
+        let answer = crate::plugins::http_call(&request)?;
+        if answer.status != 200 {
+            return Err(format!("status {}", answer.status));
+        }
+        Ok(answer.body)
     } else {
         std::fs::read(url.strip_prefix("file://").unwrap_or(url)).map_err(|e| e.to_string())
     }

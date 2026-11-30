@@ -441,6 +441,18 @@ impl Registry {
         all
     }
 
+    /// The headers to fetch a picture with: the first active plugin's that signs this address (`picture_headers`, plugin API v2), guarded
+    /// here (the pictures' worker); none: fetched as it is.
+    pub fn picture_headers(&self, url: &str) -> Vec<(String, String)> {
+        for id in self.active() {
+            let headers = self.guard(id, "picture_headers", |p, cx| p.picture_headers(cx, url), Vec::new());
+            if !headers.is_empty() {
+                return headers;
+            }
+        }
+        Vec::new()
+    }
+
     /// A button's `run` (an action, a page action, a form's Send, a choice's pick wrapped by the screen), on the plugin's worker.
     pub fn run(&self, id: &str, what: &str, run: Run, then: impl FnOnce(Outcome<lumen_plugin_api::ActionResult>) + Send + 'static) {
         self.call(id, what, move |_, cx| run(cx), then);

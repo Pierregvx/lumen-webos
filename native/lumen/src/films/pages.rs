@@ -59,6 +59,9 @@ pub struct Place {
     pub name: String,
     /// a platform's logo, drawn in the top left corner
     pub logo: Option<String>,
+    /// a person's photo and a few lines on them (plugin API v2), drawn in the top left corner when there is no logo
+    pub photo: Option<String>,
+    pub about: Option<String>,
     /// none while it loads
     rows: Option<Vec<Shelf>>,
     /// the rows `show` keeps
@@ -75,7 +78,7 @@ pub struct Place {
 impl Place {
     /// a page with its rows now (`Some`), or Loading… until `came`
     pub fn new(key: impl Into<String>, name: impl Into<String>, rows: Option<Vec<Shelf>>, plugin: Option<&'static str>) -> Place {
-        let mut p = Place { key: key.into(), name: name.into(), logo: None, rows, shown: Vec::new(), show: Show::All, action: None, plugin, under: Grid::new() };
+        let mut p = Place { key: key.into(), name: name.into(), logo: None, photo: None, about: None, rows, shown: Vec::new(), show: Show::All, action: None, plugin, under: Grid::new() };
         p.refilter();
         p
     }
@@ -102,6 +105,10 @@ impl Place {
         if page.logo.is_some() {
             self.logo = page.logo;
         }
+        if page.photo.is_some() {
+            self.photo = page.photo;
+        }
+        self.about = page.about.filter(|a| !a.trim().is_empty());
         self.action = page.action;
         self.rows = Some(shelves_of_rows(&page.rows, ""));
         self.refilter();
@@ -323,6 +330,9 @@ pub fn draw_tabs(d: &mut Draw, layout: &mut Layout, images: &mut Images<Tex>, pl
     let widths: Vec<f32> = words.iter().map(|w| layout.width(&d.fonts, w, &TAB_ON) + 2.0 * TAB_PAD).collect();
     let total: f32 = widths.iter().sum::<f32>() + 12.0;
     let mut x = (crate::gfx::DESIGN_W - total) / 2.0;
+    if place.logo.is_none() {
+        draw_person(d, layout, images, place, top, x - 40.0);
+    }
     d.fill(x, top, total, TAB_H + 12.0, (TAB_H + 12.0) / 2.0, [1.0, 1.0, 1.0, 0.1]);
     x += 6.0;
     for ((w, (_, on, name)), text) in widths.iter().zip(&parts).zip(&words) {
@@ -342,6 +352,26 @@ pub fn draw_tabs(d: &mut Draw, layout: &mut Layout, images: &mut Images<Tex>, pl
     }
     if let Some(pic) = place.logo.as_deref().and_then(|url| images.get(url, PictureKind::Logo, LOGO_W, LOGO_H, 1.0)) {
         d.picture(pic, EDGE, top + 6.0 + (TAB_H - pic.h as f32) / 2.0, pic.w as f32, pic.h as f32, 1.0);
+    }
+}
+
+const PHOTO_W: f32 = 64.0;
+const PHOTO_H: f32 = 96.0;
+const ABOUT: Style = Style { px: 20, weight: "500", spacing_em: 0.0, feature: "", ink: [0.85, 0.85, 0.87], shadows: &[] };
+
+/// A person's photo in the top left corner, and the lines on them beside it up to `room_end` (the tabs' left edge)
+fn draw_person(d: &mut Draw, layout: &mut Layout, images: &mut Images<Tex>, place: &Place, top: f32, room_end: f32) {
+    let mut x = EDGE;
+    if let Some(pic) = place.photo.as_deref().and_then(|url| images.get(url, PictureKind::Poster, PHOTO_W, PHOTO_H, 1.0)) {
+        d.picture(pic, x, top, PHOTO_W, PHOTO_H, 1.0);
+        x += PHOTO_W + 20.0;
+    } else if place.photo.is_some() {
+        d.fill(x, top, PHOTO_W, PHOTO_H, 6.0, [1.0, 1.0, 1.0, 0.08]);
+        x += PHOTO_W + 20.0;
+    }
+    let width = (room_end - x).min(520.0);
+    if let Some(about) = place.about.as_deref().filter(|_| width >= 240.0) {
+        layout.draw_wrapped(d, about, &ABOUT, x, top + 22.0, 26.0, width, 3, 1.0);
     }
 }
 
@@ -385,6 +415,8 @@ mod tests {
         Page {
             name: "Villeneuve".into(),
             logo: None,
+            photo: Some("http://cine.example/p.jpg".into()),
+            about: Some("Réalisateur québécois.".into()),
             rows: vec![
                 Row { id: "films".into(), label: "Films".into(), titles: Some(vec![title("1", Kind::Movie), title("2", Kind::Movie)]), tiles: None },
                 Row { id: "series".into(), label: "Series".into(), titles: Some(vec![title("3", Kind::Tv)]), tiles: None },
@@ -399,6 +431,7 @@ mod tests {
         assert!(p.loading() && p.shelves().is_empty() && !p.both());
         p.came(page());
         assert_eq!(p.name, "Villeneuve");
+        assert_eq!((p.photo.as_deref(), p.about.as_deref()), (Some("http://cine.example/p.jpg"), Some("Réalisateur québécois.")));
         assert!(!p.loading() && p.both());
         assert_eq!(p.shelves().len(), 2);
         assert!(!p.switch(false));

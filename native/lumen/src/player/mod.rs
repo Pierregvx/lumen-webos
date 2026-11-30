@@ -625,7 +625,7 @@ impl Player {
     }
 
     /// The chosen audio track, found in the pipeline by its language once the pipeline lists its tracks (spike e). With no languages
-    /// there, the track's place in the source's list.
+    /// there, the track's place in the file as the source says it, else in the source's list.
     fn send_audio(&mut self) {
         if self.audio_sent || self.session.media_id().is_none() {
             return;
@@ -635,7 +635,8 @@ impl Player {
         let pipeline = self.session.audio_langs();
         let index = match subs::pipeline_audio(&pipeline, &stream.audio, &stream.audio[i]) {
             Some(index) => index,
-            None if !pipeline.is_empty() || self.session.duration().is_some() => i as u32,
+            // the source's hint of its place in the file (plugin API v2), else its place in the list
+            None if !pipeline.is_empty() || self.session.duration().is_some() => stream.audio[i].ordinal.unwrap_or(i as u32),
             None => return,
         };
         if stream.audio.len() < 2 {

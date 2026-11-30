@@ -178,7 +178,7 @@ impl Sources for FakeSources {
         if self.refuse {
             return Err("nobody plays it".into());
         }
-        let track = |index, label: &str, lang: &str, is_default| AudioTrack { index, label: label.into(), lang: lang.into(), is_default };
+        let track = |index, label: &str, lang: &str, is_default| AudioTrack { index, label: label.into(), lang: lang.into(), is_default, ordinal: None };
         let sub = |index, label: &str, lang: &str, is_forced| PlaySubtitle { index, label: label.into(), lang: lang.into(), is_default: false, is_forced, path: format!("/subs/{index}.vtt") };
         // an episode of the fake series (`ep…`) is 52 minutes long
         let episode = ask.web_id().starts_with("ep");
@@ -194,7 +194,7 @@ impl Sources for FakeSources {
             audio_index: None,
             audio: vec![track(1, "English · Dolby Atmos", "eng", true), track(2, "Français · E-AC3 5.1", "fre", false)],
             subs: vec![sub(3, "English", "eng", false), sub(4, "Français (forcés)", "fre", true), sub(5, "Français", "fre", false)],
-            coming: None,
+            ..Play::default()
         };
         let title_id = match ask {
             PlayRequest::Ask { title_id: Some(t), .. } => t.clone(),
@@ -263,7 +263,7 @@ pub fn fake_series() -> About {
     };
     let mut episodes: Vec<Episode> = (1..=9).map(|n| ep(1, n)).collect();
     episodes.extend((1..=4).map(|n| ep(2, n)));
-    About { series: "Severance".into(), episodes, segments: Segments { intro: Some((60.0, 150.0)), outro_start: Some(EPISODE_MINUTES as f64 * 60.0 - 90.0) } }
+    About { series: "Severance".into(), episodes, segments: Segments { intro: Some((60.0, 150.0)), outro_start: Some(EPISODE_MINUTES as f64 * 60.0 - 90.0) }, next_up: None }
 }
 
 #[cfg(test)]
