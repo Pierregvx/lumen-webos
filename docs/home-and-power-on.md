@@ -94,6 +94,28 @@ ssh <tv> 'sh /var/lib/homehook/home-setup.sh power-on on' # then reboot
 
 Over SSH, `luna-send` prints nothing unless the session has a terminal, so use `ssh -t` for `check`. Lumen's own root calls read fine.
 
+## The web Lumen and Lumen Native
+
+Both can be installed side by side (`com.samrenfrew.lumen` and `com.samrenfrew.lumen.native`); the native one never uninstalls the web one,
+which keeps Films & series, the player and the IPTV Guide. One file says which of them is Home: `/var/lib/homehook/home-mount`, written by
+`native-home on <id>`. `watch.sh` (wake, preload, screensaver) and `resume.sh` (wake from standby) open the Lumen it names, else the one
+last in front (`watch.sh`) or the first installed, so a film in the web Lumen does not make it the one a wake opens. GUIDE outside Live TV
+opens the web Lumen's Guide while it is installed (`watch.sh`, `GUIDE_LUMEN`), since Lumen Native's Guide has no IPTV channels yet.
+
+`tools/tv/home-switch.sh` moves everything in one command, and back:
+
+```sh
+ssh <tv> 'sh /var/lib/homehook/home-switch.sh status'
+ssh <tv> 'sh /var/lib/homehook/home-switch.sh native'   # Home, Exit, Back, wake and the remote's Lumen buttons; power-on after a reboot
+ssh <tv> 'sh /var/lib/homehook/home-switch.sh web'      # all of it back
+```
+
+It runs `native-home on <id>`, then `power-on on <id>` if power-on opens a Lumen now (left off if it is off), then rewrites each Lumen
+`launch` in Input Hook's `keybinds.json` to the other id (after a copy `keybinds.json.bak-avant-<native|web>`), except the views only the
+web Lumen has (`guide`, `tonight`, `films`, `play`, `live`), then `60-homehook restart`. If Home does not move, it changes nothing else. It
+never uninstalls anything. `tools/tv/remote-binds.json` agrees with it: `"_lumen": "home"` follows `home-mount`, and `web:<view>` keeps a
+button on the web Lumen. Tests against fake folders: `sh tools/tv/switch_test.sh`.
+
 ## Undo
 
 - `sh /var/lib/homehook/home-setup.sh native-home off` and `power-on off`, then reboot for power-on.

@@ -8,13 +8,20 @@
 # for about 2.5 s after the next switch-on, and it was the screensaver. Lumen is closed in standby, so it starts fresh at each switch-on anyway.
 # Only while Settings > Home and Power opens Lumen at power-on (POWERON_SUM); also switched off by /var/lib/homehook/no-wake-launch (shared with watch.sh).
 export PATH="/bin:/sbin:/usr/bin:/usr/sbin:$PATH"
-NOWAKE_FLAG=/var/lib/homehook/no-wake-launch
-POWERON_SUM=/var/lib/homehook/bootd-override.md5   # written by home-setup.sh power-on on, removed by power-on off
-ME="com.samrenfrew.lumen.native com.samrenfrew.lumen com.samrenfrew.lumen.dev"
-APPS=/media/developer/apps/usr/palm/applications
-LOG=/tmp/homehook.log
+# HH, APPS and LOG can be set from outside, for a test against fake folders.
+HH="${HH:-/var/lib/homehook}"
+NOWAKE_FLAG=$HH/no-wake-launch
+POWERON_SUM=$HH/bootd-override.md5   # written by home-setup.sh power-on on, removed by power-on off
+HOME_MOUNT=$HH/home-mount            # the Lumen Home opens (home-setup.sh native-home on <id>, home-switch.sh)
+# every Lumen build: the web Lumen, Lumen Native, the dev build
+ME="com.samrenfrew.lumen com.samrenfrew.lumen.native com.samrenfrew.lumen.dev"
+APPS="${APPS:-/media/developer/apps/usr/palm/applications}"
+LOG="${LOG:-/tmp/homehook.log}"
 
+# the Lumen to open: the one home-mount names if installed, else the first installed one
 target () {
+  hm=$(cat "$HOME_MOUNT" 2>/dev/null)
+  for id in $ME; do [ "$hm" = "$id" ] && [ -d "$APPS/$id" ] && { echo "$id"; return 0; }; done
   for id in $ME; do [ -d "$APPS/$id" ] && { echo "$id"; return 0; }; done
   return 1
 }

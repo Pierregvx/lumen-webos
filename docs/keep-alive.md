@@ -227,3 +227,39 @@ Read over SSH with iPlayer playing. Nothing was changed.
 - The eight services cleanyourtv-WebOS stops all run here: `remotelogger`, `service-logger`, `contentminer`, `nudge`, `admanager`, `sportsalarm`, `adoverlay-service` and `uploadd`. Each uses about 1.2 MB, about 10 MB together. `acr2` is installed but was not running.
 - The large users are the apps. iPlayer's renderer used 119 MB. Lumen's renderer used 22 MB in the background. `ss.apiadapter.pub` used 23 MB, and its job is not known yet.
 - Stopping the services would free about 10 MB. That is a small gain.
+
+## Power on, and LG Home's auto-launch (2026-11-11)
+
+Measured with the remote, Quick Start+ on (`quickStartMode` "on", category `option`): the screen is on about 0.5 s after the power button.
+With LG Home's auto-launch on (`homeAutoLaunch` "on", category `general`), LG Home then came to the front and stayed about 2 s while
+`watch.sh` opened Lumen over it 2 to 4 times; Lumen was not in memory and drew its first frame 1.8 s after its start, about 3.7 s after the
+screen came on. Set to "off" the same day (`luna-send -n 1 luna://com.webos.settingsservice/setSystemSettings
+'{"category":"general","settings":{"homeAutoLaunch":"off"}}'`; "on" puts it back): LG Home no longer shows; the TV resumes its last input
+(HDMI 1) for a moment, and `watch.sh` puts Lumen in front. The owner prefers it. Not done: launching Lumen faster at the wake (its launch
+returned 3 s after the wake was seen) and keeping it in memory through standby.
+
+### What changes with upstream 2.2.0 (merged 2026-11-11, not yet on the TV)
+
+The fix above was a TV setting only: `homeAutoLaunch` off, and the old `watch.sh` putting Lumen in front once the TV had resumed on its
+last input. Upstream's way, now in this fork, replaces it once the TV scripts are updated from Settings > System > TV scripts:
+
+- **Switch-on from standby** (Quick Start+, a resume, not a boot): `resume.sh` opens Lumen itself at `Prepare Resume`, and `watch.sh`
+  opens it at a switch-on, both only while Settings > Home and Power > When the TV turns on is Lumen (`home-setup.sh power-on on`, which
+  writes `/var/lib/homehook/bootd-override.md5`). With Last input, they leave the TV alone.
+- **A full boot** (power cut, Wake-on-LAN after a restart): `bootd` opens Lumen first, from the copy of `bootd.json` that `power-on on`
+  writes. It takes effect after one reboot.
+- **Home, Exit and Back out of an app** open Lumen through the Home takeover (`native-home on`, a stand-in mounted over LG Home), so
+  LG Home never shows even if `homeAutoLaunch` is on.
+- **LG's preloads**: `watch.sh` stops LG's preload manager at start, after each wake and every 30 ticks, so LG Home is no longer
+  preloaded and pulled over the app being watched; it also sets Netflix, AirPlay and LG Channels back to `false` in the preload file.
+- **The guard**: at each boot `home-setup.sh guard` undoes power-on and the Home takeover if no Lumen build is installed.
+
+Details: `docs/home-and-power-on.md`. Leave `homeAutoLaunch` off for the first try at home, so only one thing changes at a time; then
+try it on, which should make no visible difference with the takeover mounted. To put it back on (or off again):
+
+```sh
+luna-send -n 1 luna://com.webos.settingsservice/setSystemSettings '{"category":"general","settings":{"homeAutoLaunch":"on"}}'
+```
+
+To undo upstream's switch-on: Settings > Home and Power, or `sh /var/lib/homehook/home-setup.sh native-home off` and `power-on off`,
+then reboot.
