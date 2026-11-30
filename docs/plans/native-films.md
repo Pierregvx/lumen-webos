@@ -267,6 +267,23 @@ form or list says the same (U4, U5); Cast (U4). Not in the plugin API: Ciné Pie
 adding them is an API change for the next unfreeze. Posters have square corners (the GL picture has no rounding). Host shots:
 `native/lumen/shots/films.png` (the first title of Resume, its backdrop and lines), `films-series.png` (a plugin row with badges and chips).
 
+**U3 and U7 done (2026-11-30, branch `native/films-discover`).** `src/films/discover.rs` is the Discover tab: opened, it asks the first
+catalog's `discover` and `platforms` on the plugin's worker, and each part is posted to the draw thread as it comes, so rows show one by
+one; a row sent again with the same id replaces itself in place (a plugin may send every row each time, as the web's onRows does, or only
+the new ones). The order is the web's: For you (its titles carry `reason`, which the sheet already draws), the person's list (row id
+`later`), the catalog's first row, Platforms, the other rows; the focus stays on its row when For you arrives above it. Tiles (platforms,
+collections, genres) are drawn as cards (a logo whole, or a picture with the name along its foot); OK on one calls `discover::open_tile`,
+a stub that says it is not built yet (U4 opens the page there). With no catalog plugin the tab says to turn one on; a catalog that fails
+before any row says « … ne répond pas », OK asks again. Not done: Settings > For you on/off (N1), so For you always shows.
+`src/films/tonight.rs` is « Ce soir ? », a view over the Films screen (`FilmsScreen::tonight_view`): three landscape cards, each with its
+length or what is left and « fin à » on the TV's clock, the moods Court (100 min or less, what is left of a title begun), Léger and Intense
+(from the genres, English or French), and Autre tirage, which asks the plugin's `tonight` again (it draws afresh; what came before stays in
+the pool, and the titles just shown are avoided when there are others). With no plugin `tonight`, the pool is Jellyfin's « Pas encore
+vus » and Reprendre. OK plays the card through `screen::open_player`, Back closes. It opens from the dev view `{"view":"tonight"}` (two
+lines in `main.rs`); the remote's key is I1's. Not in the plugin API: `tonight` takes no mood, so with a plugin that gives three titles
+a mood filters those three (often to fewer); a mood argument (or a bigger draw) is an API change for the next unfreeze. Host shots:
+`films discover`, `films tonight` (`native/lumen/shots/films-discover.png`, `films-tonight.png`, the second in French).
+
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**
   - agent A: spike 0, then P1;

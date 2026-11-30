@@ -90,6 +90,15 @@ server made from the contract's examples, built in from the draft folder; not on
       native player comes with I1); Trailer opens YouTube on the trailer; a plugin's button answers with its toast; Back closes the
       screen and the log says `films: closed, its pictures let go`. On the NAS: `cargo test`, host shots `host-shot.sh out.png films
       [keys…]` (`native/lumen/shots/films.png`, `films-series.png`).
+- [ ] Lumen Native: native Films' Discover tab and « Ce soir ? » (2026-11-30, branch `native/films-discover`, lots U3 + U7) **(verify)**:
+      behind the dev views `{"view":"films-native"}` (tab Découvrir) and `{"view":"tonight"}` (the Disney+ key still opens the web
+      Lumen until lot I1). Check on the TV: with Ciné Pierro on, Découvrir shows its rows as they come, in the order Pour toi (each
+      title's reason line under its facts), À voir plus tard, the first row, Plateformes, the other rows; For you arriving keeps the
+      focus on its row; OK on a platform or collection tile says it is not built yet (lot U4); without the plugin the tab says to turn
+      one on. « Ce soir ? » draws three titles from the plugin's `tonight` (else Jellyfin's Pas encore vus and Reprendre), each with
+      « fin à » on the TV's clock; Court, Léger, Intense keep the titles that fit; Autre tirage asks the plugin again; OK plays the
+      card (the web Lumen until the native player); Back closes. Host shots: `host-shot.sh out.png films discover [keys…]`,
+      `films tonight [keys…]` (`native/lumen/shots/films-discover.png`, `films-tonight.png`).
 - [ ] Lumen Native's player spike (2026-11-30, branch `native/player-spike`, `docs/plans/native-films.md` section 1) **(verify)**:
       on a dev build, `{"view":"player-probe"}` or `tools/tv/nctl.mjs play <url> [startMs]` loads a title on `com.webos.media` through a
       second bus handle (`com.webos.media.client.lumen`), with the window exported, placed full screen and cleared to alpha 0, and the
