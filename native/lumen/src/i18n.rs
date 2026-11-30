@@ -102,6 +102,7 @@ const FR: &[(&str, &str)] = &[
     ("AM/PM on the clock", "AM/PM sur l'horloge"),
     ("API key", "Clé API"),
     ("Add to Folder", "Ajouter à un dossier"),
+    ("Address first", "Adresse d'abord"),
     ("All", "Tout"),
     ("All photos", "Toutes les photos"),
     ("All settings", "Tous les réglages"),
@@ -135,11 +136,13 @@ const FR: &[(&str, &str)] = &[
     ("Checks the address and the key with your server. When it passes, Lumen saves them on the TV and your Immich photos can be the wallpaper and the screensaver.", "Vérifie l'adresse et la clé auprès de ton serveur. Si c'est bon, Lumen les garde sur la TV et tes photos Immich peuvent servir de fond d'écran et d'économiseur."),
     ("Choose wallpaper", "Choisir le fond d'écran"),
     ("Cinema", "Cinéma"),
+    ("Claude's picks at the top of Discover. Off: the row goes and Claude is not asked.", "Les choix de Claude en haut de Découvrir. Désactivé : la rangée disparaît et Claude n'est pas sollicité."),
     ("Clear", "Dégagé"),
     ("Clear (keyboard)", "Tout effacer"),
     ("Clear Voice", "Voix claire"),
     ("Clock", "Horloge"),
     ("Cloudy", "Nuageux"),
+    ("Code %s: in Jellyfin on your phone, open your avatar > Quick Connect and type it. Lumen waits for it for 3 minutes.", "Code %s : dans Jellyfin sur ton téléphone, ouvre ton avatar > Quick Connect et tape-le. Lumen l'attend 3 minutes."),
     ("Connected", "Connecté"),
     ("Connected to Immich", "Connecté à Immich"),
     ("Control Center", "Centre de contrôle"),
@@ -187,9 +190,9 @@ const FR: &[(&str, &str)] = &[
     ("Fetching a wallpaper", "Récupération d'un fond d'écran"),
     ("Films & series", "Films & séries"),
     ("Films & series did not open", "Films & séries ne s'est pas ouvert"),
-    ("Films & series…", "Films & séries…"),
     ("Focus, rows and panels change at once, without sliding, fading or zooming.", "La sélection, les rangées et les panneaux changent d'un coup, sans glisser, fondre ni zoomer."),
     ("Fog", "Brouillard"),
+    ("For you row", "Rangée Pour toi"),
     ("Forced", "forcés"),
     ("Full guide", "Guide complet"),
     ("Game", "Jeu"),
@@ -220,7 +223,8 @@ const FR: &[(&str, &str)] = &[
     ("Install", "Installer"),
     ("Install the TV scripts first, in Settings > System > TV scripts.", "Installe d'abord les scripts TV, dans Réglages > Système > Scripts TV."),
     ("Install the TV scripts first, in Settings > System > TV scripts. ", "Installe d'abord les scripts TV, dans Réglages > Système > Scripts TV. "),
-    ("Jellyfin, Seerr, the picks server, Play in, For you and the seasons. They live in the web Lumen: this opens its Settings on that page.", "Jellyfin, Seerr, le serveur de suggestions, Lire dans, Pour toi et les saisons. Ils sont dans le Lumen web : ceci ouvre ses Réglages sur cette page."),
+    ("It failed several times and is set aside until Lumen restarts (the log says why).", "Il a échoué plusieurs fois et reste de côté jusqu'au redémarrage de Lumen (le journal dit pourquoi)."),
+    ("Jellyfin address", "Adresse Jellyfin"),
     ("Keep at least one source", "Garde au moins une source"),
     ("Keep watching", "Continuer"),
     ("LG Home's app folder is not where the TV scripts look for it. Left alone.", "Le dossier de l'appli LG Home n'est pas là où les scripts TV le cherchent. Rien n'est changé."),
@@ -245,9 +249,14 @@ const FR: &[(&str, &str)] = &[
     ("Living room lights: On (%s)", "Lumières du salon : allumées (%s)"),
     ("Loading…", "Chargement…"),
     ("Low", "Min."),
+    ("Lumen Native", "Lumen Native"),
+    ("Lumen Native stops using the web Lumen's sign-in, until the web Lumen signs in again or you sign in here. The web Lumen stays signed in.", "Lumen Native cesse d'utiliser la connexion du Lumen web, jusqu'à ce que le Lumen web se reconnecte ou que tu te connectes ici. Le Lumen web reste connecté."),
     ("Lumen did not open", "Lumen ne s'est pas ouvert"),
+    ("Lumen forgets its Jellyfin sign-in. The Resume row and the Films & series tile go until you sign in again.", "Lumen oublie sa connexion à Jellyfin. La rangée Reprendre et la tuile Films & séries disparaissent jusqu'à ta prochaine connexion."),
     ("Lumen keeps its settings on the TV (/var/lib/homehook/lumen-config.json), shared with the web Lumen. This reads that copy again, replacing the settings here.", "Lumen garde ses réglages sur la TV (/var/lib/homehook/lumen-config.json), en commun avec le Lumen web. Ceci relit cette copie et remplace les réglages d'ici."),
     ("Lumen: the power button and a start after a power cut open Lumen first, before Live TV is drawn. Casting, Wake-on-LAN and HDMI-CEC still go where they ask. Takes effect after the TV restarts.", "Lumen : le bouton d'allumage et un démarrage après une coupure de courant ouvrent Lumen d'abord, avant la TV en direct. Le cast, le Wake-on-LAN et le HDMI-CEC vont toujours où ils le demandent. Prend effet au redémarrage de la TV."),
+    ("Max bitrate", "Débit maximal"),
+    ("More in the web Lumen", "Plus dans le Lumen web"),
     ("Move with the arrows · OK to drop · Hold OK for more", "Déplacez avec les flèches · OK pour déposer · Maintenez OK pour plus"),
     ("Music", "Musique"),
     ("Muted", "Muet"),
@@ -314,6 +323,7 @@ const FR: &[(&str, &str)] = &[
     ("Pictures look printed on paper rather than lit up: a little darker, a faint cream tint, and light falling from the top left.", "Les images ont l'air imprimées sur papier plutôt qu'éclairées : un peu plus sombres, une légère teinte crème et une lumière venant d'en haut à gauche."),
     ("Plain", "Uni"),
     ("Play", "Lecture"),
+    ("Play in", "Lire dans"),
     ("Play now", "Lire maintenant"),
     ("Play the channel's sound with the preview, or keep it silent.", "Le son de la chaîne avec l'aperçu, ou le silence."),
     ("Playing", "Lecture"),
@@ -324,6 +334,8 @@ const FR: &[(&str, &str)] = &[
     ("Print look", "Aspect imprimé"),
     ("Privacy", "Confidentialité"),
     ("Quick", "Rapide"),
+    ("Quick Connect code %s: type it in Jellyfin, avatar > Quick Connect", "Code Quick Connect %s : tape-le dans Jellyfin, avatar > Quick Connect"),
+    ("Quick Connect is off on this server, or it did not answer", "Quick Connect est désactivé sur ce serveur, ou il n'a pas répondu"),
     ("Quick Settings on the gear", "Réglages rapides sur la roue dentée"),
     ("Rain", "Pluie"),
     ("Rain from", "Pluie dès"),
@@ -348,8 +360,11 @@ const FR: &[(&str, &str)] = &[
     ("Screensaver", "Économiseur d'écran"),
     ("Screensaver over apps", "Économiseur sur les applis"),
     ("Season", "Saison"),
+    ("Seerr, the picks server and the new seasons are still set in the web Lumen: this opens its Settings on that page.", "Seerr, le serveur de suggestions et les nouvelles saisons se règlent encore dans le Lumen web : ceci ouvre ses Réglages sur cette page."),
     ("Select all", "Tout choisir"),
     ("Server address", "Adresse du serveur"),
+    ("Set aside", "Mis de côté"),
+    ("Set the Jellyfin address first", "Indique d'abord l'adresse Jellyfin"),
     ("Set up", "Configurer"),
     ("Set up Immich", "Configurer Immich"),
     ("Set up Immich first, in Settings > Immich", "Configure d'abord Immich, dans Réglages > Immich"),
@@ -361,8 +376,15 @@ const FR: &[(&str, &str)] = &[
     ("Show recents indicator", "Indicateur des applis ouvertes"),
     ("Show system apps", "Afficher les apps système"),
     ("Showers", "Averses"),
+    ("Shows a code. In Jellyfin on your phone, open your avatar > Quick Connect and type it: Lumen is then signed in, with no password typed on the TV.", "Affiche un code. Dans Jellyfin sur ton téléphone, ouvre ton avatar > Quick Connect et tape-le : Lumen est alors connecté, sans mot de passe tapé sur la TV."),
     ("Shows another of your pictures every 30 seconds to 60 minutes.", "Affiche une autre de tes images toutes les 30 secondes à 60 minutes."),
     ("Side apps", "Applis annexes"),
+    ("Sign in with Quick Connect", "Se connecter avec Quick Connect"),
+    ("Sign out of Jellyfin", "Se déconnecter de Jellyfin"),
+    ("Signed in to Jellyfin", "Connecté à Jellyfin"),
+    ("Signed in with the web Lumen's sign-in. OK signs Lumen Native in on its own with Quick Connect, so it keeps working when the web Lumen signs out.", "Connecté avec la connexion du Lumen web. OK connecte Lumen Native par lui-même avec Quick Connect, pour qu'il marche encore si le Lumen web se déconnecte."),
+    ("Signed in. Your films and series in progress show on the home screen, and Films & series opens your library.", "Connecté. Tes films et séries en cours s'affichent sur l'écran d'accueil, et Films & séries ouvre ta bibliothèque."),
+    ("Signed out of Jellyfin", "Déconnecté de Jellyfin"),
     ("Skip intro", "Passer l’intro"),
     ("Sleep", "Veille"),
     ("Small", "Petit"),
@@ -391,6 +413,7 @@ const FR: &[(&str, &str)] = &[
     ("Test connection", "Tester la connexion"),
     ("Testing", "Test en cours"),
     ("That API key has characters an Immich key never has", "Cette clé API a des caractères qu'une clé Immich n'a jamais"),
+    ("The Quick Connect code ran out", "Le code Quick Connect a expiré"),
     ("The TV did not say.", "La TV n'a rien dit."),
     ("The TV kept the app", "La TV a gardé l'appli"),
     ("The TV reads what it opens at power-on only when it starts. This restarts it now.", "La TV ne lit ce qu'elle ouvre à l'allumage qu'au démarrage. Ceci la redémarre maintenant."),
@@ -398,15 +421,18 @@ const FR: &[(&str, &str)] = &[
     ("The TV's backlight through the evening, from 0 to 100.", "Le rétroéclairage de la TV pendant la soirée, de 0 à 100."),
     ("The TV's backlight through the night, from 0 to 100.", "Le rétroéclairage de la TV pendant la nuit, de 0 à 100."),
     ("The TV's own setting: apps are asked not to use its advertising ID to profile you.", "Le réglage de la TV : on demande aux applis de ne pas utiliser son identifiant publicitaire pour te profiler."),
+    ("The address should look like http://192.0.2.20:8096, with no path", "L'adresse doit ressembler à http://192.0.2.20:8096, sans chemin"),
     ("The address should look like http://192.168.1.10:2283, with no path", "L'adresse doit ressembler à http://192.168.1.10:2283, sans chemin"),
     ("The app did not open", "L'appli ne s'est pas ouverte"),
     ("The glass bends the picture behind it at its edges, with a faint colour fringe, on the app bar and every glass button.", "Le verre courbe l'image derrière lui sur ses bords, avec une légère frange colorée, sur la barre d'applis et chaque bouton en verre."),
     ("The key from Immich", "La clé venant d'Immich"),
+    ("The most the player asks of the server each second. Auto: the file as it is. Lower it if a film stops to load over Wi-Fi: the server then sends a lighter copy.", "Le plus que le lecteur demande au serveur chaque seconde. Auto : le fichier tel quel. Baisse-le si un film s'arrête pour charger en Wi-Fi : le serveur envoie alors une copie plus légère."),
     ("The next few hours of weather on the screensaver, at the bottom between the clock and the date. Small: the next 6 hours. Large: the weather now with today's high and low, and the next 7 hours with the chance of rain. Needs a Weather city.", "La météo des prochaines heures sur l'économiseur, en bas entre l'heure et la date. Petit : les 6 prochaines heures. Grand : le temps actuel avec le max. et le min. du jour, et les 7 prochaines heures avec le risque de pluie. Demande une ville météo."),
     ("The next few hours of weather, above the dock on the left. Small: the next 6 hours. Large: the weather now with today's high and low, and the next 7 hours with the chance of rain. Needs a Weather city.", "La météo des prochaines heures, au-dessus du dock à gauche. Petit : les 6 prochaines heures. Grand : le temps actuel avec le max. et le min. du jour, et les 7 prochaines heures avec le risque de pluie. Demande une ville météo."),
     ("The picture's title and artist at the bottom right.", "Le titre et l'artiste de l'image, en bas à droite."),
     ("The scripts Lumen runs on the TV as root: the Home button watcher, Home and Power, and Privacy. They ship inside Lumen; this copies this build's into place and restarts them. Needs the Homebrew Channel with root.", "Les scripts que Lumen lance en root sur la TV : la surveillance du bouton Accueil, Accueil et allumage, et Confidentialité. Ils viennent avec Lumen ; ceci met en place ceux de cette version et les relance. Demande le Homebrew Channel avec le root."),
     ("The server answered, but it refused the API key", "Le serveur a répondu, mais il a refusé la clé API"),
+    ("The server did not answer", "Le serveur n'a pas répondu"),
     ("The web Lumen did not open", "Le Lumen web ne s'est pas ouvert"),
     ("This TV didn't accept that sound mode", "Cette TV n'a pas accepté ce mode de son"),
     ("This TV has no node to change them safely. ", "Cette TV n'a pas node pour les changer sans risque. "),
@@ -448,12 +474,14 @@ const FR: &[(&str, &str)] = &[
     ("When the day brightness is set.", "Quand la luminosité de jour est réglée."),
     ("When the evening brightness is set.", "Quand la luminosité du soir est réglée."),
     ("When the night brightness is set. It holds until the day starts again.", "Quand la luminosité de nuit est réglée. Elle tient jusqu'au début du jour."),
+    ("Where a title plays. Web Lumen: its player, as until now. Lumen Native: its own player, still being checked on the TV.", "Où un titre se lit. Lumen web : son lecteur, comme jusqu'ici. Lumen Native : son propre lecteur, encore en cours de vérification sur la TV."),
     ("Which Immich photos the screensaver shows. Pick several and it mixes them.", "Quelles photos Immich l'économiseur montre. Choisis-en plusieurs et il les mélange."),
     ("Which app LG's own Home routes open: the Home button, Exit, and Back out of an app. Web Lumen: OK moves them to this Lumen. Lumen's LG Home button still opens LG Home.", "L'appli qu'ouvrent les chemins vers l'accueil de LG : le bouton Accueil, Exit, et Retour depuis une appli. Lumen web : OK les passe à ce Lumen. Le bouton LG Home de Lumen ouvre toujours LG Home."),
     ("Withdrawn", "Retirés"),
     ("Withdraws LG's optional agreements: screen recognition, ads based on what you watch, personalised ads, ad cookies, sharing with data partners, extra usage data, remote diagnostics and marketing. Voice and the terms of use stay. OK again puts back what was there before.", "Retire les accords facultatifs de LG : reconnaissance d'écran, pubs selon ce que tu regardes, pubs personnalisées, cookies publicitaires, partage avec des partenaires, données d'usage en plus, diagnostic à distance et marketing. La voix et les conditions d'utilisation restent. OK à nouveau remet ce qu'il y avait avant."),
     ("Working", "En cours…"),
     ("Your Immich server as you would open it in a browser at home: scheme, address and port, for example http://192.168.1.10:2283.", "Ton serveur Immich comme tu l'ouvrirais dans un navigateur à la maison : schéma, adresse et port, par exemple http://192.168.1.10:2283."),
+    ("Your Jellyfin server as you would open it in a browser at home: scheme, address and port, for example http://192.0.2.20:8096.", "Ton serveur Jellyfin comme tu l'ouvrirais dans un navigateur à la maison : schéma, adresse et port, par exemple http://192.0.2.20:8096."),
     ("Your screensaver photos over the app you are watching, so after a key the app is where you left it. Off opens Lumen's own screensaver instead.", "Tes photos d'économiseur sur l'appli que tu regardes : après une touche, l'appli est là où tu l'as laissée. Désactivé ouvre plutôt l'économiseur de Lumen."),
     ("ends at %s", "fin à %s"),
     ("in {h} hr {m} min", "dans {h} h {m} min"),
@@ -461,6 +489,7 @@ const FR: &[(&str, &str)] = &[
     ("in {n} min", "dans {n} min"),
     ("volume {n}", "volume {n}"),
     ("{h} hr {m} min left", "encore {h} h {m} min"),
+    ("{n} Mb/s", "{n} Mb/s"),
     ("{n} given", "{n} donnés"),
     ("{n} hr", "{n} h"),
     ("{n} hr left", "encore {n} h"),
@@ -517,17 +546,12 @@ mod tests {
     }
 
     pub fn keys_in_source() -> Vec<String> {
-        let mut dirs = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
         let mut keys = Vec::new();
-        // src and its folders (player/, films/), not the plugins' link
-        while let Some(dir) = dirs.pop() {
-            for entry in std::fs::read_dir(dir).unwrap().flatten() {
-                let path = entry.path();
-                if path.is_dir() && !path.is_symlink() && !path.ends_with("plugins") {
-                    dirs.push(path);
-                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("i18n.rs") {
-                    keys_in(&std::fs::read_to_string(&path).unwrap(), &mut keys);
-                }
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("i18n.rs") {
+                keys_in(&std::fs::read_to_string(&path).unwrap(), &mut keys);
             }
         }
         keys.sort();

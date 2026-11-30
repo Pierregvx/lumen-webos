@@ -116,9 +116,17 @@ server made from the contract's examples, built in from the draft folder; not on
       `plugin-cinepierro.json` holding `{"server": "http://<address>:8787"}` in the store, `plugins.json`'s switch on, a start writes
       the server's features there (`hello`). `cargo test` covers the registry (cut after 20 s, a panic caught, set aside after 3) and
       the HTTP call (any method and headers, the body of an error) on the host.
+- [ ] Lumen Native's Settings > Films & series (2026-11-30, branch `native/settings-films`, lot N1) **(verify)**: a page of its own,
+      first under the tabs: Jellyfin address (the Settings keyboard), Sign in with Quick Connect (the code shows on the row and in a
+      toast; approve it in Jellyfin on a phone, avatar > Quick Connect; it waits 3 minutes), Sign out, Play in (Web Lumen by default),
+      Max bitrate, For you row (`aiRow`, shared with the web), each installed plugin's switch and own rows, and "More in the web Lumen"
+      (Seerr, the picks server, the seasons). Check on the TV: Quick Connect against the real Jellyfin signs in (store `jellyfin.json`,
+      mode 600, device id `lumen-native-…`, so the web Lumen stays signed in), the web Lumen's sign-in is used until then, Sign out
+      here sets the web's aside without signing it out; built with Ciné Pierro, its server address and pairing rows work. Host shots
+      and `cargo test` (Quick Connect against a fake Jellyfin, the precedence, a fake plugin's rows) only so far.
 
 - [ ] Lumen Native's Settings guard rails (2026-11-30, branch `native/scripts-switch`) **(verify)**: no "Old Lumen" row and no
-      `retire-web` verb anywhere, Side apps hidden; Settings > Films & series… opens the web Lumen with
+      `retire-web` verb anywhere, Side apps hidden; Settings > Films & series > More in the web Lumen opens the web Lumen with
       `{"view":"settings","page":"media","from":"com.samrenfrew.lumen.native"}` (needs the web side, lot W); Home Screen > Resume picture
       writes `resumePicture` as the web does; System > LG Home touches `/tmp/allow_lg_home` and opens `com.webos.app.home` (with the Home
       takeover mounted, that is the stand-in, which opens Lumen again, as from the web Lumen); Home and Power shows "Web Lumen" when Home
