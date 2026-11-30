@@ -42,7 +42,8 @@ in French « 22 h 00 », and moves on each minute; `lib/left.ts`). The title's l
 plugin's `logoUrl`) takes the place of its name, in a box 120 px high and at most 640 px wide, faded in once loaded (opacity only), with
 the summary on two lines then; the name shows when there is none or it does not load. Under the facts, what is here says its picture and sound,
 « 4K · Dolby Vision · Atmos · VF » (a plugin's `quality`: Ciné Pierro reads the files), and a poster says « 4K » in its top left corner
-when all of it is (plain dark ground, no blur).
+when all of it is (plain dark ground, no blur). With a plugin's catalog, the scores from other sites take the place of the one « ★ 7.3 » in the facts' line, as text,
+« IMDb 8,6 · RT 95 % · Lb 4,3 » (three at most, no coloured pills: they read badly from the sofa).
 
 Library opens on **Resume**: the home screen's Resume row, Jellyfin's titles only (an episode shows its series, with "S2 E4 · Its title"
 first in the facts). Every title has a **Rate** button among its buttons, as Ciné Pierro's title sheet: ☆ Rate, or ★ 8/10 once rated. It

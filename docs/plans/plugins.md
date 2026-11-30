@@ -52,7 +52,7 @@ the title), `release` (a date on the poster, « Out on … »), `later`, `reason
 of its name in the large picture). `quality` (the picture and sound: « 4K · Dolby Vision · Atmos · VF » under the facts, « 4K » on the poster). A library's items may carry
 `logoUrl` and `quality` too, or `logoOf` (the Jellyfin item whose Logo Lumen draws). Its rows may hold `tiles` (a genre) that
 open a `Page`; a page may have one button for some of its titles (`PageAction`, « Request the missing ones »). `chips()` gives chips under a
-title's facts (a series' seasons).
+title's facts (a series' seasons). `scores()` gives the other sites' scores (`Score`: a short name, a value out of 5, 10 or 100), written in the facts' line.
 
 Hooks not there yet, added when a plugin needs them (each is a few lines in the screen that has the place): home screen rows, a Control
 Center row, a screen of its own, a play source, a wallpaper source.

@@ -15,7 +15,7 @@
 // rows may hold tiles (a genre) that open a page. Plugins add buttons to a title; what a button does comes back as a toast, a page, a form
 // or a short list, which this screen draws.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'preact/hooks';
-import {t as tr} from '../lib/i18n';
+import {langLocale, t as tr} from '../lib/i18n';
 import {useKeys, clamp, type NavKey} from '../hooks/useKeys';
 import {useRealPointer} from '../hooks/useRealPointer';
 import {useOkPress} from '../hooks/useOkPress';
@@ -33,7 +33,7 @@ import {SYSTEM_APP} from '../config/constants';
 import type {MediaState} from '../hooks/useMedia';
 import {cachedPicks, markPickRequested, picks as aiPicks, recoServer, sendRatings} from '../lib/recos';
 import {catalog as pluginCatalog, catalogName, library as pluginLibrary, plugins, usePlugins} from '../plugins';
-import type {ActionResult, Chip, ChoiceSpec, FormSpec, Page, PageAction, PageRef, RequestFacts, RequestOffer, RequestOptions, Row, Tile, TitleRef} from '../plugins/api';
+import type {ActionResult, Chip, ChoiceSpec, Score, FormSpec, Page, PageAction, PageRef, RequestFacts, RequestOffer, RequestOptions, Row, Tile, TitleRef} from '../plugins/api';
 import {ChoicePanel} from '../components/ChoicePanel';
 import {leftLine} from '../lib/left';
 import {onMinute} from '../lib/minute';
@@ -181,12 +181,23 @@ let cacheOwner = '';
  *  server nothing for a while; emptied when a title's state changes (a request, a plugin's button) */
 const RECORD_MS = 5 * 60000;
 const RECORD_MAX = 50;
-const records = new Map<string, {at: number; more: SeerrTitle; chips?: Chip[]}>();
+const records = new Map<string, {at: number; more: SeerrTitle; chips?: Chip[]; scores?: Score[]}>();
 function keepRecord (key: string, more: SeerrTitle): void {
 	records.delete(key);
 	records.set(key, {at: Date.now(), more});
 	// the oldest go first (a Map keeps the order things were set in)
 	while (records.size > RECORD_MAX) { const first = records.keys().next(); if (first.done) break; records.delete(first.value); }
+}
+
+/** « IMDb 8,6 · RT 95 % · Lb 4,3 »: the scores in the TV's language, proportional digits as all text but the clock */
+function scoresText (list: Score[]): string {
+	const one = (x: Score) => {
+		if (x.of === 100) return `${x.label} ${Math.round(x.value)} %`;
+		let v = x.value.toFixed(1);
+		try { v = x.value.toLocaleString(langLocale(), {minimumFractionDigits: 1, maximumFractionDigits: 1}); } catch { /* the dot then */ }
+		return `${x.label} ${v}`;
+	};
+	return list.filter((x) => x && x.label && typeof x.value === 'number' && isFinite(x.value)).slice(0, 3).map(one).join(' · ');
 }
 
 /** the TV says it has no network (navigator.onLine is only trusted when false) */
@@ -281,6 +292,8 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 	/** the entry `more` was read for, and the plugin's chips under it */
 	const [moreKey, setMoreKey] = useState('');
 	const [chips, setChips] = useState<{key: string; list: Chip[]} | null>(null);
+	/** the scores from other sites of the record read (`key`) */
+	const [scores, setScores] = useState<{key: string; list: Score[]} | null>(null);
 	/** a plugin's form or short list over the screen */
 	const [form, setForm] = useState<FormSpec | null>(null);
 	const [choice, setChoice] = useState<ChoiceSpec | null>(null);
@@ -475,11 +488,12 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 			readFor.current = {key, reread};
 			setHero(item || null);
 			if (again) records.delete(key);
-			else { setMore(null); setChips(null); }
+			else { setMore(null); setChips(null); setScores(null); }
 			const kept = key ? records.get(key) : undefined;
 			if (kept && Date.now() - kept.at < RECORD_MS) {
 				setMore(kept.more); setMoreKey(key);
 				if (kept.chips) setChips({key, list: kept.chips});
+				if (kept.scores) setScores({key, list: kept.scores});
 				return;
 			}
 			// a library title is read too, for its cast
@@ -492,6 +506,11 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 					const k = records.get(key);
 					if (k && k.more === d) k.chips = list;
 					setChips({key, list});
+				}, () => undefined);
+				if (cat.scores) cat.scores({...ref, tmdbId: ref.tmdbId || d.tmdbId, details: d}, d).then((list) => {
+					const k = records.get(key);
+					if (k && k.more === d) k.scores = list;
+					setScores({key, list});
 				}, () => undefined);
 			}, () => undefined);
 			else if (asked && sr) details(sr, asked).then((d) => { if (d.tmdbId === asked.tmdbId && d.type === asked.type) { keepRecord(key, d); setMore(d); setMoreKey(key); } }, () => undefined);
@@ -807,12 +826,14 @@ export function Media ({state, openRequest, forYou: showForYou, onPlay, active, 
 	const logoIn = !!wordmark && logoState.url === wordmark && logoState.ok;
 	const lettering = !!wordmark && !logoBroken;
 
+	// the other sites' scores (IMDb, Tomatometer, Letterboxd), as text in the facts' line, in place of the one « ★ 7.3 » when they come
+	const heroScores = scores && hero && scores.key === hero.key ? scoresText(scores.list) : '';
 	const release = hero ? hero.date || (heroMore ? heroMore.release : undefined) : undefined;
 	// a title begun says what is left and when it would end, in place of its length (redrawn each minute, onMinute above)
 	const left = hero && hero.jf ? leftLine(hero.jf) : '';
 	const meta = hero ? [hero.jf && hero.jf.type === 'Episode' ? hero.jf.subtitle : '', hero.year,
 		left || (hero.minutes ? `${Math.floor(hero.minutes / 60) ? Math.floor(hero.minutes / 60) + ' h ' : ''}${hero.minutes % 60} min` : ''),
-		hero.genres.slice(0, 2).join(', '), hero.rating ? `★ ${hero.rating.toFixed(1)}` : '', hero.sr ? tr(hero.sr.type === 'tv' ? 'Series' : 'Film') : '',
+		hero.genres.slice(0, 2).join(', '), heroScores || (hero.rating ? `★ ${hero.rating.toFixed(1)}` : ''), hero.sr ? tr(hero.sr.type === 'tv' ? 'Series' : 'Film') : '',
 		release ? `${tr('Out on')} ${longDate(release)}` : ''].filter(Boolean).join(' · ') : '';
 	/** « 4K · Dolby Vision · Atmos · VF », the row's or the record's */
 	const tech = hero ? qualityLine(hero.quality || (heroMore ? heroMore.quality : undefined), tr('French audio')) : '';
