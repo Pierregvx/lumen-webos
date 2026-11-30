@@ -118,6 +118,7 @@ const FR: &[(&str, &str)] = &[
     ("As the TV is set", "Comme réglé sur la TV"),
     ("At night", "La nuit"),
     ("At once", "D'un coup"),
+    ("Audio", "Audio"),
     ("Auto", "Auto"),
     ("Auto follows the TV's own 12/24-hour setting. Choose 12-hour or 24-hour to override it.", "Auto suit le réglage 12/24 h de la TV. Choisis 12 h ou 24 h pour l'imposer."),
     ("Backlight", "Rétroéclairage"),
@@ -166,6 +167,7 @@ const FR: &[(&str, &str)] = &[
     ("Dock hides after", "Le dock se cache après"),
     ("Dock over apps", "Dock sur les applis"),
     ("Done", "Terminé"),
+    ("Earlier by %s", "Plus tôt de %s"),
     ("Eco", "Éco"),
     ("Enabled", "Activé"),
     ("Enabled: this app's screensaver replaces the TV's, a slow crossfade of pictures with the clock; any key returns to the home screen. Disabled: the TV's default LG screensaver runs. The TV's own auto power-off still applies.", "Activé : l'économiseur de Lumen remplace celui de la TV, un lent fondu d'images avec l'heure ; une touche ramène à l'écran d'accueil. Désactivé : l'économiseur LG de la TV tourne. L'arrêt automatique de la TV s'applique toujours."),
@@ -186,6 +188,7 @@ const FR: &[(&str, &str)] = &[
     ("Films & series…", "Films & séries…"),
     ("Focus, rows and panels change at once, without sliding, fading or zooming.", "La sélection, les rangées et les panneaux changent d'un coup, sans glisser, fondre ni zoomer."),
     ("Fog", "Brouillard"),
+    ("Forced", "forcés"),
     ("Full guide", "Guide complet"),
     ("Game", "Jeu"),
     ("Game Optimizer", "Optimiseur de jeu"),
@@ -209,6 +212,7 @@ const FR: &[(&str, &str)] = &[
     ("How many apps a row holds: the dock, and each row of the grid below it. With 7 the tiles are a little smaller, with 5 a little bigger.", "Combien d'applis tient une rangée : le dock, et chaque rangée de la grille en dessous. À 7 les vignettes sont un peu plus petites, à 5 un peu plus grandes."),
     ("Immich photos", "Photos Immich"),
     ("In Immich: Account Settings > API Keys > New API Key, with only album.read, asset.read, asset.view, memory.read, face.read and stack.read. Read-only, so it can only show photos.", "Dans Immich : Paramètres du compte > Clés API > Nouvelle clé API, avec seulement album.read, asset.read, asset.view, memory.read, face.read et stack.read. En lecture seule : elle ne peut que montrer des photos."),
+    ("In sync", "Synchronisés"),
     ("Inputs", "Entrées"),
     ("Install", "Installer"),
     ("Install the TV scripts first, in Settings > System > TV scripts.", "Installe d'abord les scripts TV, dans Réglages > Système > Scripts TV."),
@@ -226,6 +230,7 @@ const FR: &[(&str, &str)] = &[
     ("Last input", "Dernière entrée"),
     ("Last month", "Dernier mois"),
     ("Last year", "Dernière année"),
+    ("Later by %s", "Plus tard de %s"),
     ("Left and right change category · OK picks or unpicks · Back returns", "Gauche et droite changent de catégorie · OK choisit ou retire · Retour revient"),
     ("Limit ad tracking", "Limiter le suivi publicitaire"),
     ("Liquid glass", "Verre liquide"),
@@ -291,6 +296,7 @@ const FR: &[(&str, &str)] = &[
     ("Over 2 hours", "Sur 2 heures"),
     ("Over 30 minutes", "Sur 30 minutes"),
     ("Partly cloudy", "Partiellement nuageux"),
+    ("Pause", "Pause"),
     ("Paused", "En pause"),
     ("Pick which of your Immich photos the home screen shows.", "Choisis lesquelles de tes photos Immich l'écran d'accueil montre."),
     ("Pick your country, then the city below. Until a city is chosen no weather is shown and nothing is fetched.", "Choisis ton pays, puis la ville en dessous. Tant qu'aucune ville n'est choisie, pas de météo affichée et rien n'est récupéré."),
@@ -365,6 +371,7 @@ const FR: &[(&str, &str)] = &[
     ("Stop LG tracking services", "Arrêter les services de pistage LG"),
     ("Stops LG's log uploaders, suggestion and screen recognition services, and stops them again at each start. Frees about 10 MB. LG's ad service stays, as some streaming apps wait for it.", "Arrête les envois de journaux, les suggestions et la reconnaissance d'écran de LG, et les arrête à nouveau à chaque démarrage. Libère environ 10 Mo. Le service pub de LG reste, certaines applis de streaming l'attendent."),
     ("Storm", "Orage"),
+    ("Subtitles", "Sous-titres"),
     ("System", "Système"),
     ("TV Settings", "Réglages TV"),
     ("TV scripts", "Scripts TV"),
@@ -399,7 +406,9 @@ const FR: &[(&str, &str)] = &[
     ("This TV's start-up file has no table of power-on apps, so this cannot work here.", "Le fichier de démarrage de cette TV n'a pas de table des applis à l'allumage : ça ne peut pas marcher ici."),
     ("This TV's start-up service does not read a replacement file, so this cannot work here.", "Le service de démarrage de cette TV ne lit pas de fichier de remplacement : ça ne peut pas marcher ici."),
     ("This build has no TV scripts in it", "Cette version n'a pas de scripts TV"),
+    ("This cannot play here", "Lecture impossible ici"),
     ("Time on each picture", "Durée de chaque image"),
+    ("Timing", "Décalage"),
     ("Today's date and the temperature at the top left. The temperature needs a Weather city in Settings > Region; it comes from open-meteo.com.", "La date du jour et la température en haut à gauche. La température demande une ville météo dans Réglages > Région ; elle vient d'open-meteo.com."),
     ("Turns the TV's backlight down while the screensaver shows, and back up when you press a key.", "Baisse le rétroéclairage de la TV pendant l'économiseur, et le remonte quand tu appuies sur une touche."),
     ("Type the API key first", "Tape d'abord la clé API"),
@@ -434,6 +443,7 @@ const FR: &[(&str, &str)] = &[
     ("Working", "En cours…"),
     ("Your Immich server as you would open it in a browser at home: scheme, address and port, for example http://192.168.1.10:2283.", "Ton serveur Immich comme tu l'ouvrirais dans un navigateur à la maison : schéma, adresse et port, par exemple http://192.168.1.10:2283."),
     ("Your screensaver photos over the app you are watching, so after a key the app is where you left it. Off opens Lumen's own screensaver instead.", "Tes photos d'économiseur sur l'appli que tu regardes : après une touche, l'appli est là où tu l'as laissée. Désactivé ouvre plutôt l'économiseur de Lumen."),
+    ("ends at %s", "fin à %s"),
     ("in {h} hr {m} min", "dans {h} h {m} min"),
     ("in {n} hr", "dans {n} h"),
     ("in {n} min", "dans {n} min"),
@@ -495,12 +505,17 @@ mod tests {
     }
 
     pub fn keys_in_source() -> Vec<String> {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+        let mut dirs = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
         let mut keys = Vec::new();
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("i18n.rs") {
-                keys_in(&std::fs::read_to_string(&path).unwrap(), &mut keys);
+        // src and its folders (player/, films/), not the plugins' link
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() && !path.is_symlink() && !path.ends_with("plugins") {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("i18n.rs") {
+                    keys_in(&std::fs::read_to_string(&path).unwrap(), &mut keys);
+                }
             }
         }
         keys.sort();

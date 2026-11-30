@@ -224,6 +224,12 @@ impl MediaSession {
         self.buffering
     }
 
+    /// the pipeline's audio tracks in its own order, by language when it names them (`sourceInfo` > `programInfo` > `audioTrackInfo`)
+    pub fn audio_langs(&self) -> Vec<Option<String>> {
+        let tracks = self.last.get("sourceInfo").and_then(|i| i["programInfo"][0]["audioTrackInfo"].as_array().cloned()).unwrap_or_default();
+        tracks.iter().map(|t| t["language"].as_str().map(str::trim).filter(|l| !l.is_empty()).map(String::from)).collect()
+    }
+
     pub fn first_time_ms(&self) -> Option<u32> {
         self.first_time_ms
     }
@@ -515,7 +521,6 @@ impl MediaSession {
         self.seeking.map_or_else(|| self.position(now), |(t, _)| t)
     }
 
-    #[cfg_attr(not(feature = "dev"), allow(dead_code))]
     pub fn select_track(&mut self, kind: &'static str, index: u32) {
         if let Some(id) = self.media_id.clone() {
             self.out.push((self.gen, Command::SelectTrack(id, kind, index)));

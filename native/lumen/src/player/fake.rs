@@ -2,6 +2,8 @@
 //! video. `play fake:<minutes>` uses it on the TV too. It answers as spike 5 saw the real one answer.
 
 use super::media::{Command, Event, Media, TICK_MS};
+use super::source::{PlayRequest, Report, Sources, Stream, Sub};
+use lumen_plugin_api::{AudioChoice, AudioTrack, Play, PlayMode, PlaySubtitle, SavedChoice, SubtitleLoad, SubtitleState, SubtitleTrack};
 use serde_json::json;
 
 pub const LOAD_MS: u32 = 400;
@@ -66,7 +68,7 @@ impl Media for FakeMedia {
             Command::Subscribe(id) => {
                 if let Some(clip) = self.ours(id) {
                     let (gen, length, id) = (clip.gen, clip.length, id.clone());
-                    let info = json!({"sourceInfo": {"container": "fake", "duration": length, "programInfo": [{"numAudioTracks": 2, "numSubtitleTracks": 2}]}});
+                    let info = json!({"sourceInfo": {"container": "fake", "duration": length, "programInfo": [{"numAudioTracks": 2, "numSubtitleTracks": 0, "audioTrackInfo": [{"language": "en"}, {"language": "fr"}]}]}});
                     self.later(now + COMPLETED_MS, gen, Event::Message(json!({"loadCompleted": {"mediaId": id}})));
                     self.later(now + COMPLETED_MS, gen, Event::Message(info));
                 }
@@ -142,6 +144,85 @@ impl Media for FakeMedia {
 
     fn name(&self) -> &'static str {
         "fake"
+    }
+}
+
+/// What the shots and the player's tests play: a two-hour film with French and English audio (English first), English subtitles and
+/// forced French ones, and a line said around 37:12. Every call is noted.
+#[derive(Default)]
+pub struct FakeSources {
+    pub heard: std::sync::Mutex<Vec<String>>,
+    /// `open` fails, as when neither the plugin nor Jellyfin can play the title
+    pub refuse: bool,
+}
+
+pub const FAKE_VTT: &str = "WEBVTT\n\n00:37:08.000 --> 00:37:16.000\n- You should not have come here.\n- I had no choice.\n\n00:37:20.000 --> 00:37:23.000\nThen go.\n";
+
+impl FakeSources {
+    fn hear(&self, line: String) {
+        if let Ok(mut heard) = self.heard.lock() {
+            heard.push(line);
+        }
+    }
+
+    pub fn heard(&self) -> Vec<String> {
+        self.heard.lock().map(|h| h.clone()).unwrap_or_default()
+    }
+}
+
+impl Sources for FakeSources {
+    fn open(&self, ask: &PlayRequest) -> Result<(Stream, Option<SavedChoice>), String> {
+        self.hear(format!("open {}", ask.web_id()));
+        if self.refuse {
+            return Err("nobody plays it".into());
+        }
+        let track = |index, label: &str, lang: &str, is_default| AudioTrack { index, label: label.into(), lang: lang.into(), is_default };
+        let sub = |index, label: &str, lang: &str, is_forced| PlaySubtitle { index, label: label.into(), lang: lang.into(), is_default: false, is_forced, path: format!("/subs/{index}.vtt") };
+        let play = Play {
+            play_id: "fake-play".into(),
+            mode: PlayMode::Direct,
+            url: "fake:118".into(),
+            item_id: ask.web_id().to_string(),
+            media_source_id: "fake-source".into(),
+            play_session_id: String::new(),
+            start: ask.from_ms().map_or(0.0, |ms| ms as f64 / 1000.0),
+            runtime: 118.0 * 60.0,
+            audio_index: None,
+            audio: vec![track(1, "English · Dolby Atmos", "eng", true), track(2, "Français · E-AC3 5.1", "fre", false)],
+            subs: vec![sub(3, "English", "eng", false), sub(4, "Français (forcés)", "fre", true), sub(5, "Français", "fre", false)],
+            coming: None,
+        };
+        let title_id = match ask {
+            PlayRequest::Ask { title_id: Some(t), .. } => t.clone(),
+            _ => String::new(),
+        };
+        Ok((Stream::of_play(play, false, &title_id, ask.web_id()), None))
+    }
+
+    fn subtitle(&self, _stream: &Stream, sub: &Sub) -> Result<SubtitleLoad, String> {
+        self.hear(format!("subtitle {}", sub.index));
+        Ok(SubtitleLoad { state: SubtitleState::Ready, until: 0.0, vtt: FAKE_VTT.into() })
+    }
+
+    fn report(&self, _stream: &Stream, report: Report, position_s: f64, paused: bool) -> Result<Option<bool>, String> {
+        self.hear(format!("{report:?} {} {paused}", position_s.round()));
+        Ok((report == Report::Stop).then_some(false))
+    }
+
+    fn keep_subtitle(&self, title_id: &str, track: Option<SubtitleTrack>) {
+        self.hear(format!("keep subtitle {title_id} {:?}", track.map(|t| t.index)));
+    }
+
+    fn keep_audio(&self, title_id: &str, choice: Option<AudioChoice>) {
+        self.hear(format!("keep audio {title_id} {:?}", choice.map(|c| c.lang)));
+    }
+
+    fn keep_offset(&self, file_id: &str, seconds: f64) {
+        self.hear(format!("keep offset {file_id} {seconds}"));
+    }
+
+    fn flush(&self) {
+        self.hear("flush".into());
     }
 }
 

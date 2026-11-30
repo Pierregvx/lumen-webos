@@ -19,6 +19,15 @@ OUT = os.path.join(SRC, "i18n.rs")
 
 # The native's own words, in the web Lumen's tone: plain French, "tu" as on the web.
 NATIVE = {
+"Earlier by %s": "Plus tôt de %s",
+"Forced": "forcés",
+"In sync": "Synchronisés",
+"Later by %s": "Plus tard de %s",
+"Pause": "Pause",
+"Subtitles": "Sous-titres",
+"This cannot play here": "Lecture impossible ici",
+"Timing": "Décalage",
+"ends at %s": "fin à %s",
 "%s is not built yet": "%s n'est pas encore là",
 "(after a restart)": "(après un redémarrage)",
 "1 min": "1 min",
@@ -349,10 +358,13 @@ CALL = re.compile(r'(?<![A-Za-z0-9_])(?:t|t_as|tn|ts|later)\("((?:[^"\\]|\\.)*)"
 
 def keys_in_source():
     keys = set()
-    for name in sorted(os.listdir(SRC)):
-        if not name.endswith(".rs") or name == "i18n.rs":
-            continue
-        code = open(os.path.join(SRC, name), encoding="utf-8").read().split("#[cfg(test)]")[0]
+    paths = []
+    # src and its folders (player/, films/), not the plugins' link
+    for folder, dirs, names in os.walk(SRC):
+        dirs[:] = sorted(d for d in dirs if d != "plugins" and not os.path.islink(os.path.join(folder, d)))
+        paths += [os.path.join(folder, n) for n in sorted(names) if n.endswith(".rs") and n != "i18n.rs"]
+    for path in paths:
+        code = open(path, encoding="utf-8").read().split("#[cfg(test)]")[0]
         for m in CALL.finditer(code):
             keys.add(json.loads('"%s"' % m.group(1).replace("\\'", "'")))
     return keys

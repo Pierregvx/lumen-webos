@@ -1,10 +1,11 @@
-//! The player's bar over the video: title, "fin à", progress, times, the jump pill, and the pause, loading and failure marks.
-//! The window is cleared to alpha 0 so the video plane shows through; only these are drawn. French until Lot F's `i18n.rs`.
+//! The player's bar over the video: title, "fin à", progress, times, the jump pill, the buttons (Pause, Subtitles, Audio), and the pause,
+//! loading and failure marks. The window is cleared to alpha 0 so the video plane shows through; only these are drawn.
 
 use crate::clock::Local;
 use crate::draw::{Draw, Style};
 use crate::text::Shadow;
 use crate::gfx::{DESIGN_H, DESIGN_W};
+use crate::i18n::{t, ts};
 
 const EDGE: f32 = 96.0;
 const SHADE_H: f32 = 380.0;
@@ -18,6 +19,11 @@ const TIMES_BASE: f32 = DESIGN_H - 74.0;
 const PILL_H: f32 = 56.0;
 const PILL_PAD: f32 = 26.0;
 const MARK: f32 = 132.0;
+/// a subtitle's last line sits here while the bar shows, clear of the title
+pub const ABOVE_BAR: f32 = TITLE_BASE - 84.0;
+const BUTTON_H: f32 = 54.0;
+const BUTTON_PAD: f32 = 26.0;
+const BUTTON_GAP: f32 = 16.0;
 
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 const SHADOW: [Shadow; 1] = [Shadow { drop: 2, blur: 10, strength: 0.6 }];
@@ -26,6 +32,8 @@ const ENDS: Style = Style { px: 30, weight: "500", spacing_em: -0.01, feature: "
 const TIME: Style = Style { px: 28, weight: "500", spacing_em: 0.0, feature: "", ink: WHITE, shadows: &SHADOW };
 const PILL: Style = Style { px: 30, weight: "600", spacing_em: 0.0, feature: "", ink: WHITE, shadows: &[] };
 const BIG: Style = Style { px: 40, weight: "600", spacing_em: -0.01, feature: "", ink: WHITE, shadows: &SHADOW };
+const BUTTON: Style = Style { px: 26, weight: "600", spacing_em: 0.0, feature: "", ink: WHITE, shadows: &[] };
+const BUTTON_FOCUSED: Style = Style { px: 26, weight: "600", spacing_em: 0.0, feature: "", ink: [0.07, 0.07, 0.09], shadows: &[] };
 const PROBE: Style = Style { px: 24, weight: "500", spacing_em: 0.0, feature: "", ink: WHITE, shadows: &SHADOW };
 
 /// Everything the bar shows, worked out by the player.
@@ -41,6 +49,9 @@ pub struct View<'a> {
     pub jump: Option<String>,
     pub probe: Option<String>,
     pub fake_picture: bool,
+    /// the buttons' labels, and the one in focus (Down reaches them)
+    pub buttons: &'a [String],
+    pub focused: Option<usize>,
 }
 
 /// 37:12, or 1:02:03 past an hour
@@ -66,9 +77,10 @@ pub fn jump_text(delta_ms: i64) -> String {
     }
 }
 
-/// "fin à 22 h 40", as the web player writes it
-pub fn ends_text(at: &Local) -> String {
-    format!("fin à {} h {:02}", at.hour, at.minute)
+/// "fin à 22 h 40", as the web player writes it; "ends at 22:40" in English
+pub fn ends_text(at: &Local, french: bool) -> String {
+    let time = if french { format!("{} h {:02}", at.hour, at.minute) } else { format!("{}:{:02}", at.hour, at.minute) };
+    ts("ends at %s", &time)
 }
 
 fn text_right(d: &mut Draw, text: &str, style: &Style, right: f32, baseline: f32, alpha: f32) {
@@ -90,7 +102,7 @@ pub fn draw(d: &mut Draw, v: &View, now: u32) {
     let (cx, cy) = (DESIGN_W / 2.0, DESIGN_H / 2.0);
     if let Some(why) = v.failed {
         d.fill(0.0, 0.0, DESIGN_W, DESIGN_H, 0.0, [0.0, 0.0, 0.0, 0.6]);
-        text_centre(d, "Lecture impossible", &BIG, cx, cy - 10.0, 1.0);
+        text_centre(d, t("This cannot play here"), &BIG, cx, cy - 10.0, 1.0);
         let why = d.text_fit(why, &TIME, DESIGN_W - 2.0 * EDGE);
         if let Some(t) = why {
             t.draw(d, cx - t.advance / 2.0, cy + 44.0, 0.8);
@@ -143,6 +155,7 @@ pub fn draw(d: &mut Draw, v: &View, now: u32) {
         t.draw(d, EDGE, TIMES_BASE, a);
     }
     text_right(d, &left_of(v.position_ms, duration), &TIME, EDGE + track_w, TIMES_BASE, 0.85 * a);
+    buttons(d, v, a);
     if let Some(jump) = &v.jump {
         if let Some(t) = d.text(jump, &PILL) {
             let w = t.advance + 2.0 * PILL_PAD;
@@ -151,6 +164,22 @@ pub fn draw(d: &mut Draw, v: &View, now: u32) {
             d.fill(x, y, w, PILL_H, PILL_H / 2.0, [0.12, 0.12, 0.14, 0.82 * a]);
             t.draw(d, x + PILL_PAD, y + 39.0, a);
         }
+    }
+}
+
+/// the buttons, centred under the track between the two times
+fn buttons(d: &mut Draw, v: &View, a: f32) {
+    let texts: Vec<_> = v.buttons.iter().enumerate().map(|(i, label)| d.text(label, if v.focused == Some(i) { &BUTTON_FOCUSED } else { &BUTTON })).collect();
+    let widths: Vec<f32> = texts.iter().map(|t| t.as_ref().map_or(0.0, |t| t.advance) + 2.0 * BUTTON_PAD).collect();
+    let total = widths.iter().sum::<f32>() + BUTTON_GAP * widths.len().saturating_sub(1) as f32;
+    let (mut x, y) = ((DESIGN_W - total) / 2.0, TIMES_BASE - 37.0);
+    for (i, (text, w)) in texts.into_iter().zip(widths).enumerate() {
+        let ink = if v.focused == Some(i) { [1.0, 1.0, 1.0, 0.96 * a] } else { [0.12, 0.12, 0.14, 0.62 * a] };
+        d.fill(x, y, w, BUTTON_H, BUTTON_H / 2.0, ink);
+        if let Some(text) = text {
+            text.draw(d, x + BUTTON_PAD, y + 36.0, a);
+        }
+        x += w + BUTTON_GAP;
     }
 }
 
@@ -190,6 +219,7 @@ mod tests {
     #[test]
     fn the_end_time_is_written_the_french_way() {
         let at = Local { hour: 22, minute: 5, second: 0, weekday: 1, day: 30, month: 10 };
-        assert_eq!(ends_text(&at), "fin à 22 h 05");
+        assert_eq!(ends_text(&at, true).replace("ends at", "fin à"), "fin à 22 h 05");
+        assert_eq!(ends_text(&at, false), "ends at 22:05");
     }
 }

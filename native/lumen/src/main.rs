@@ -1349,12 +1349,12 @@ impl App {
                 }
                 Err(e) => said(&answer, json!({"error": e.to_string()})),
             },
-            "play" | "seek" | "audio" | "text" | "pause" | "resume" | "state" | "unload" | "media" => self.player_control(verb, line, answer),
+            "play" | "open" | "seek" | "audio" | "text" | "pause" | "resume" | "state" | "unload" | "media" => self.player_control(verb, line, answer),
             "quit" => {
                 self.running = false;
                 said(&answer, json!({"quit": true}));
             }
-            _ => said(&answer, json!({"error": "where, stats, get, set <name> <value>, reset, key <left|right|up|down|ok|back>..., shot, call <uri> <json>, quit; player: play <url> [startMs] [seek|after|option] [hls], seek <ms|+ms|-ms>, audio <n>, text <n>, pause, resume, state, unload, media <method> [json]"})),
+            _ => said(&answer, json!({"error": "where, stats, get, set <name> <value>, reset, key <left|right|up|down|ok|back>..., shot, call <uri> <json>, quit; player: play <url> [startMs] [seek|after|option] [hls], open <id> [fromS], seek <ms|+ms|-ms>, audio <n>, text <n>, pause, resume, state, unload, media <method> [json]"})),
         }
     }
 }

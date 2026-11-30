@@ -1,19 +1,36 @@
-//! The player: one title full screen on the TV's media service, under a window cleared to alpha 0, with the bar drawn over it.
-//! Lot 0 (the spike) and the start of P1 in docs/plans/native-films.md. On dev builds `{"view":"player-probe"}` opens it empty, and
-//! `tools/tv/nctl.mjs play <url> [startMs]` loads a title into it.
+//! The player: one title full screen on the TV's media service, under a window cleared to alpha 0, with the bar, the subtitles and the
+//! Subtitles and Audio menus drawn over it. Lots 0, P1 and P2 in docs/plans/native-films.md.
+//!
+//! `App::open_player(PlayRequest)` opens a title: the plugin's player first, else Lumen's Jellyfin core (`source.rs`), on the player's own
+//! worker thread; the subtitle and audio chosen by the web's rules and the kept choices; the reports while it plays; and the web Lumen's
+//! `{"play":…}` when it cannot play here. On dev builds `{"view":"player-probe"}` opens it empty, `nctl.mjs play <url> [startMs]` loads an
+//! address into it, and `nctl.mjs open <id> [fromS]` opens a title as `open_player` does.
 
 pub mod bar;
+pub mod choices;
 pub mod fake;
 pub mod luna;
 pub mod media;
+pub mod report;
+pub mod source;
+pub mod subs;
+pub mod subs_menu;
+pub mod vtt;
 
 #[cfg(feature = "dev")]
 use crate::control::{said, Answer};
 use crate::ffi::*;
 use crate::home::Key;
+use crate::i18n::t;
 use crate::{clock, note, ticks, App, APP_ID};
+use lumen_plugin_api::{AudioChoice, SubtitleState, SubtitleTrack};
 use media::{Media, MediaSession, StartBy, State};
+use report::Reports;
 use serde_json::{json, Value};
+pub use source::PlayRequest;
+use source::{Report, Sources, Stream};
+use std::sync::{mpsc, Arc, Mutex};
+use subs_menu::{Act, Chosen, Did, Kind};
 
 /// a Left or Right press jumps this far; presses add up and the seek goes once they stop
 const JUMP_MS: i64 = 10_000;
@@ -23,6 +40,8 @@ const BAR_MS: u32 = 5000;
 const BAR_FADE_MS: u32 = 300;
 const KEYS_KEPT: usize = 24;
 const UNLOAD_SEND_MS: u64 = 400;
+/// a subtitle still on its way (Jellyfin extracting it) is asked for again this often
+const SUB_AGAIN_MS: u32 = 5000;
 
 // SDL's scancodes for the media keys, if the TV's remote sends them so (spike step k checks)
 const SC_PAUSE: CInt = 72;
@@ -40,9 +59,92 @@ pub enum Outcome {
     Exit,
 }
 
+/// How the player wants to be left, for `App::player_tick`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Leave {
+    /// the title ended
+    Done,
+    /// it cannot play here: the web Lumen is opened with these parameters (`{"play":{"id","ticks"}}`)
+    Web(Value),
+}
+
 struct Jump {
     delta: i64,
     last: u32,
+}
+
+/// Where Up/Down/Left/Right/OK go: the picture (jumps, pause), the bar's buttons, or a menu (and the button it came from).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Zone {
+    Picture,
+    Buttons(usize),
+    Menu(Kind, usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Button {
+    Pause,
+    Subtitles,
+    Audio,
+}
+
+type Done = Box<dyn FnOnce(&mut Player, u32) + Send>;
+type Job = Box<dyn FnOnce() -> Option<Done> + Send>;
+
+/// The player's calls that wait (the plugin, Jellyfin), one after the other on its own thread, so the reports keep their order. Their
+/// answers wait in an inbox until the next tick. Inline in the tests and the shots: a job runs at once.
+struct Worker {
+    tx: Option<mpsc::Sender<Job>>,
+    inbox: Arc<Mutex<Vec<Done>>>,
+}
+
+impl Worker {
+    fn threaded() -> Worker {
+        let (tx, rx) = mpsc::channel::<Job>();
+        let inbox: Arc<Mutex<Vec<Done>>> = Arc::default();
+        let answers = inbox.clone();
+        let spawned = std::thread::Builder::new().name("player".into()).spawn(move || {
+            // runs what is left after the player closed (the stop report, the flush), then ends with the channel
+            for job in rx {
+                if let Some(done) = job() {
+                    if let Ok(mut inbox) = answers.lock() {
+                        inbox.push(done);
+                    }
+                    crate::wake();
+                }
+            }
+        });
+        match spawned {
+            Ok(_) => Worker { tx: Some(tx), inbox },
+            Err(why) => {
+                note!("player: no worker thread ({}): calls run on the draw thread", why);
+                Worker::inline()
+            }
+        }
+    }
+
+    fn inline() -> Worker {
+        Worker { tx: None, inbox: Arc::default() }
+    }
+
+    fn run(&self, job: Job) {
+        let job = match &self.tx {
+            Some(tx) => match tx.send(job) {
+                Ok(()) => return,
+                Err(mpsc::SendError(job)) => job,
+            },
+            None => job,
+        };
+        if let Some(done) = job() {
+            if let Ok(mut inbox) = self.inbox.lock() {
+                inbox.push(done);
+            }
+        }
+    }
+
+    fn take(&self) -> Vec<Done> {
+        self.inbox.lock().map(|mut inbox| std::mem::take(&mut *inbox)).unwrap_or_default()
+    }
 }
 
 pub struct Player {
@@ -54,6 +156,27 @@ pub struct Player {
     bar_pinned: bool,
     jump: Option<Jump>,
     keys: Vec<String>,
+    sources: Arc<dyn Sources>,
+    worker: Worker,
+    window: String,
+    request: Option<PlayRequest>,
+    opening: bool,
+    opened: u32,
+    stream: Option<Stream>,
+    reports: Reports,
+    choices: choices::Local,
+    audio: Option<usize>,
+    audio_sent: bool,
+    sub: Option<usize>,
+    cues: Vec<vtt::Cue>,
+    sub_asked: u32,
+    sub_again_at: Option<u32>,
+    offset: f64,
+    zone: Zone,
+    leave: Option<Leave>,
+    /// the stop and the flush were sent for this title
+    finished: bool,
+    layout: crate::layout::Layout,
 }
 
 fn fake_wanted(uri: &str) -> bool {
@@ -123,7 +246,18 @@ pub fn play_asked(line: &str) -> Result<PlayAsked, String> {
 }
 
 impl Player {
+    /// The real player: the plugins and Jellyfin on a worker thread, the choices in the store. The tests get the fakes.
     pub fn new(probe: bool) -> Player {
+        if cfg!(test) {
+            return Player::with(probe, Arc::new(fake::FakeSources::default()), false);
+        }
+        let mut player = Player::with(probe, Arc::new(source::Lumen::real()), true);
+        player.choices = choices::Local::read();
+        player
+    }
+
+    /// `threaded`: the calls wait on the player's thread; else they run at once (the tests and the shots)
+    fn with(probe: bool, sources: Arc<dyn Sources>, threaded: bool) -> Player {
         Player {
             session: MediaSession::new(APP_ID),
             media: Box::new(fake::FakeMedia::new()),
@@ -133,7 +267,256 @@ impl Player {
             bar_pinned: false,
             jump: None,
             keys: Vec::new(),
+            sources,
+            worker: if threaded { Worker::threaded() } else { Worker::inline() },
+            window: String::new(),
+            request: None,
+            opening: false,
+            opened: 0,
+            stream: None,
+            reports: Reports::new(),
+            choices: choices::Local::in_memory(),
+            audio: None,
+            audio_sent: false,
+            sub: None,
+            cues: Vec::new(),
+            sub_asked: 0,
+            sub_again_at: None,
+            offset: 0.0,
+            zone: Zone::Picture,
+            leave: None,
+            finished: false,
+            layout: crate::layout::Layout::new(),
         }
+    }
+
+    // ---------- opening a title ----------
+
+    /// Opens a title: the source is asked on the worker, and the title loads when it answers (`opened`).
+    pub fn open(&mut self, request: PlayRequest, window: String, now: u32) {
+        self.finish(now);
+        self.unload(now);
+        self.opened = self.opened.wrapping_add(1);
+        let gen = self.opened;
+        self.title = request.title().to_string();
+        self.window = window;
+        self.request = Some(request.clone());
+        self.stream = None;
+        self.opening = true;
+        self.leave = None;
+        self.zone = Zone::Picture;
+        self.clear_subs();
+        note!("player: open {}", request.web_id());
+        let sources = self.sources.clone();
+        self.worker.run(Box::new(move || {
+            let answer = sources.open(&request);
+            Some(Box::new(move |p: &mut Player, now| p.opened(gen, answer, now)))
+        }));
+        self.show_bar(now);
+    }
+
+    fn opened(&mut self, gen: u32, answer: Result<(Stream, Option<lumen_plugin_api::SavedChoice>), String>, now: u32) {
+        if gen != self.opened || !self.opening {
+            return;
+        }
+        self.opening = false;
+        let (stream, saved) = match answer {
+            Ok(opened) => opened,
+            Err(why) => {
+                note!("player: cannot open here: {}", why);
+                self.leave = Some(Leave::Web(self.web_params(now)));
+                return;
+            }
+        };
+        if let Some(saved) = &saved {
+            self.choices.take_plugin(&stream.title_id, &stream.item_id, saved);
+        }
+        self.offset = self.choices.offset(&stream.item_id);
+        let kept_audio = self.choices.audio(&stream.title_id);
+        self.audio = kept_audio.and_then(|lang| stream.audio.iter().position(|a| subs::same_lang(a.lang.as_deref(), Some(&lang)))).or_else(|| stream.first_audio());
+        let audio_lang = self.audio.and_then(|i| stream.audio[i].lang.clone());
+        let kept = self.choices.subtitle(&stream.title_id);
+        self.sub = subs::pick(&stream.subs, audio_lang.as_deref(), kept.as_ref()).and_then(|s| stream.subs.iter().position(|x| x.index == s.index));
+        let asked = PlayAsked { uri: stream.url.clone(), start_ms: stream.start_ms, start_by: StartBy::Option, extra: Value::Null, title: self.title.clone() };
+        note!("player: {} from {} s, audio {:?}, subtitles {:?}", stream.item_id, stream.start_ms / 1000, audio_lang, self.sub.map(|i| stream.subs[i].index));
+        self.stream = Some(stream);
+        self.finished = false;
+        self.reports = Reports::new();
+        self.audio_sent = false;
+        let window = self.window.clone();
+        self.load(&asked, &window, now);
+        self.ask_subtitle(true);
+    }
+
+    /// what the web Lumen is given to play the title there: where it is now, else where it was to start
+    fn web_params(&mut self, now: u32) -> Value {
+        let id = self.stream.as_ref().map(|s| s.web_id.clone()).or_else(|| self.request.as_ref().map(|r| r.web_id().to_string())).unwrap_or_default();
+        let ms = if self.session.first_time_ms().is_some() {
+            Some(self.session.position(now))
+        } else {
+            self.stream.as_ref().map(|s| s.start_ms).or_else(|| self.request.as_ref().and_then(PlayRequest::from_ms))
+        };
+        json!({"play": {"id": id, "ticks": ms.unwrap_or(0) * 10_000}})
+    }
+
+    pub fn take_leave(&mut self) -> Option<Leave> {
+        self.leave.take()
+    }
+
+    // ---------- subtitles ----------
+
+    fn clear_subs(&mut self) {
+        self.cues.clear();
+        self.sub_again_at = None;
+        self.sub_asked = self.sub_asked.wrapping_add(1);
+    }
+
+    /// asks for the chosen subtitle; `fresh`: a new track, so the old cues go now
+    fn ask_subtitle(&mut self, fresh: bool) {
+        if fresh {
+            self.clear_subs();
+        }
+        self.sub_again_at = None;
+        let (Some(stream), Some(i)) = (self.stream.clone(), self.sub) else { return };
+        let Some(sub) = stream.subs.get(i).cloned() else { return };
+        let gen = self.sub_asked;
+        let sources = self.sources.clone();
+        self.worker.run(Box::new(move || {
+            let answer = sources.subtitle(&stream, &sub);
+            Some(Box::new(move |p: &mut Player, now| p.subtitle_arrived(gen, answer, now)))
+        }));
+    }
+
+    fn subtitle_arrived(&mut self, gen: u32, answer: Result<lumen_plugin_api::SubtitleLoad, String>, now: u32) {
+        if gen != self.sub_asked {
+            return;
+        }
+        match answer {
+            Ok(load) => {
+                let cues = vtt::parse(&load.vtt);
+                if !cues.is_empty() || load.state == SubtitleState::Ready {
+                    self.cues = cues;
+                }
+                if load.state != SubtitleState::Ready {
+                    self.sub_again_at = Some(now.wrapping_add(SUB_AGAIN_MS));
+                }
+            }
+            Err(why) => note!("player: subtitle: {}", why),
+        }
+    }
+
+    // ---------- the choices ----------
+
+    fn chosen(&self) -> Chosen {
+        Chosen { sub: self.sub, audio: self.audio, offset: self.offset }
+    }
+
+    fn keep(&self, job: impl FnOnce(&dyn Sources) + Send + 'static) {
+        let sources = self.sources.clone();
+        self.worker.run(Box::new(move || {
+            job(&*sources);
+            None
+        }));
+    }
+
+    fn pick(&mut self, act: Act, now: u32) {
+        let Some(stream) = self.stream.clone() else { return };
+        let title_id = stream.title_id.clone();
+        match act {
+            Act::Timing => {}
+            Act::SubOff => {
+                self.sub = None;
+                self.clear_subs();
+                self.choices.set_subtitle(&title_id, &subs::Kept::Off);
+                self.keep(move |s| s.keep_subtitle(&title_id, None));
+            }
+            Act::Sub(i) => {
+                let Some(sub) = stream.subs.get(i) else { return };
+                self.sub = Some(i);
+                self.ask_subtitle(true);
+                self.choices.set_subtitle(&title_id, &subs::Kept::Track { index: sub.index, lang: sub.lang.clone() });
+                let track = SubtitleTrack { index: sub.index, lang: sub.lang.clone() };
+                self.keep(move |s| s.keep_subtitle(&title_id, Some(track)));
+            }
+            Act::Audio(i) => {
+                let Some(audio) = stream.audio.get(i) else { return };
+                self.audio = Some(i);
+                self.audio_sent = false;
+                self.send_audio();
+                if let Some(lang) = audio.lang.clone() {
+                    self.choices.set_audio(&title_id, &lang);
+                    let choice = AudioChoice { lang, index: Some(audio.index) };
+                    self.keep(move |s| s.keep_audio(&title_id, Some(choice)));
+                }
+            }
+        }
+        self.show_bar(now);
+    }
+
+    fn step_offset(&mut self, by: f64) {
+        let Some(item) = self.stream.as_ref().map(|s| s.item_id.clone()) else { return };
+        self.offset = subs::stepped(self.offset, by);
+        self.choices.set_offset(&item, self.offset);
+        let seconds = self.offset;
+        self.keep(move |s| s.keep_offset(&item, seconds));
+    }
+
+    /// The chosen audio track, found in the pipeline by its language once the pipeline lists its tracks (spike e). With no languages
+    /// there, the track's place in the source's list.
+    fn send_audio(&mut self) {
+        if self.audio_sent || self.session.media_id().is_none() {
+            return;
+        }
+        let Some(stream) = &self.stream else { return };
+        let Some(i) = self.audio else { return };
+        let pipeline = self.session.audio_langs();
+        let index = match subs::pipeline_audio(&pipeline, &stream.audio, &stream.audio[i]) {
+            Some(index) => index,
+            None if !pipeline.is_empty() || self.session.duration().is_some() => i as u32,
+            None => return,
+        };
+        if stream.audio.len() < 2 {
+            self.audio_sent = true;
+            return;
+        }
+        note!("player: audio {} is the pipeline's {}", stream.audio[i].index, index);
+        self.session.select_track("audio", index);
+        self.audio_sent = true;
+    }
+
+    // ---------- reports ----------
+
+    fn send_report(&mut self, report: Report, now: u32) {
+        let Some(stream) = self.stream.clone() else { return };
+        let position_s = self.session.position(now) as f64 / 1000.0;
+        let paused = *self.session.state() == State::Paused;
+        let sources = self.sources.clone();
+        self.worker.run(Box::new(move || {
+            match sources.report(&stream, report, position_s, paused) {
+                Err(why) => note!("player: {:?} report: {}", report, why),
+                Ok(Some(true)) => note!("player: watched to the end"),
+                Ok(_) => {}
+            }
+            None
+        }));
+    }
+
+    fn poke(&mut self, now: u32) {
+        if let Some(report) = self.reports.poke(now) {
+            self.send_report(report, now);
+        }
+    }
+
+    /// The title is left (any way out): one stop report for a play that started, and the choices sent. Before `unload`.
+    pub fn finish(&mut self, now: u32) {
+        if self.stream.is_none() || self.finished {
+            return;
+        }
+        self.finished = true;
+        if let Some(report) = self.reports.stop() {
+            self.send_report(report, now);
+        }
+        self.keep(|s| s.flush());
     }
 
     fn flush(&mut self, now: u32) {
@@ -142,6 +525,7 @@ impl Player {
         }
     }
 
+    /// Loads an address as it is (the probe's `play`, and `opened`).
     pub fn load(&mut self, asked: &PlayAsked, window_id: &str, now: u32) {
         let fake = fake_wanted(&asked.uri);
         if fake != (self.media.name() == "fake") {
@@ -165,8 +549,13 @@ impl Player {
 
     /// answers whether anything changed
     pub fn tick(&mut self, now: u32) -> bool {
+        let answers = self.worker.take();
+        let mut changed = !answers.is_empty();
+        for done in answers {
+            done(self, now);
+        }
         let heard = self.media.heard(now);
-        let changed = !heard.is_empty();
+        changed |= !heard.is_empty();
         for (gen, event) in heard {
             self.session.heard(gen, event, now);
         }
@@ -176,6 +565,27 @@ impl Player {
             self.jump = None;
             self.session.seek_by(delta, now);
             self.show_bar(now);
+            self.poke(now);
+        }
+        if self.sub_again_at.is_some_and(|at| now.wrapping_sub(at) as i32 >= 0) {
+            self.ask_subtitle(false);
+        }
+        if self.stream.is_some() {
+            self.send_audio();
+            let running = self.session.first_time_ms().is_some() && matches!(self.session.state(), State::Playing | State::Paused);
+            if let Some(report) = self.reports.tick(now, running) {
+                self.send_report(report, now);
+            }
+            if self.leave.is_none() && !self.probe {
+                match self.session.state() {
+                    State::Ended => self.leave = Some(Leave::Done),
+                    State::Failed(why) => {
+                        note!("player: failed here ({}): the web Lumen plays it", why);
+                        self.leave = Some(Leave::Web(self.web_params(now)));
+                    }
+                    _ => {}
+                }
+            }
         }
         self.flush(now);
         changed
@@ -186,7 +596,7 @@ impl Player {
     }
 
     fn bar_alpha(&self, now: u32) -> f32 {
-        let held = self.bar_pinned || self.jump.is_some() || !matches!(self.session.state(), State::Playing);
+        let held = self.bar_pinned || self.jump.is_some() || self.zone != Zone::Picture || !matches!(self.session.state(), State::Playing);
         if held {
             return 1.0;
         }
@@ -209,18 +619,75 @@ impl Player {
         self.show_bar(now);
     }
 
-    pub fn key(&mut self, key: Key, now: u32) -> Outcome {
-        match key {
-            Key::Back => return Outcome::Exit,
-            Key::Ok => {
-                self.session.toggle(now);
-                self.flush(now);
+    /// the bar's buttons: Pause, then Subtitles and Audio once a title is open (Audio with two tracks or more)
+    fn buttons(&self) -> Vec<Button> {
+        let mut buttons = vec![Button::Pause];
+        if let Some(stream) = &self.stream {
+            buttons.push(Button::Subtitles);
+            if stream.audio.len() > 1 {
+                buttons.push(Button::Audio);
             }
-            Key::Left => self.jump_by(-JUMP_MS, now),
-            Key::Right => self.jump_by(JUMP_MS, now),
-            Key::Up | Key::Down | Key::Digit(_) => {}
         }
+        buttons
+    }
+
+    fn toggle(&mut self, now: u32) {
+        self.session.toggle(now);
+        self.flush(now);
+        self.poke(now);
+    }
+
+    pub fn key(&mut self, key: Key, now: u32) -> Outcome {
         self.show_bar(now);
+        match self.zone {
+            Zone::Menu(kind, mut at) => {
+                let Some(stream) = &self.stream else {
+                    self.zone = Zone::Picture;
+                    return Outcome::Stay;
+                };
+                let rows = subs_menu::rows(kind, stream, &self.chosen());
+                let did = subs_menu::key(&rows, &mut at, key);
+                let from = self.buttons().iter().position(|b| *b == if kind == Kind::Audio { Button::Audio } else { Button::Subtitles }).unwrap_or(0);
+                self.zone = Zone::Menu(kind, at);
+                match did {
+                    Did::Nothing => {}
+                    Did::Step(by) => self.step_offset(by),
+                    Did::Pick(act) => {
+                        self.pick(act, now);
+                        self.zone = Zone::Buttons(from);
+                    }
+                    Did::Close => self.zone = Zone::Buttons(from),
+                }
+            }
+            Zone::Buttons(at) => {
+                let buttons = self.buttons();
+                let at = at.min(buttons.len() - 1);
+                match key {
+                    Key::Back | Key::Up => self.zone = Zone::Picture,
+                    Key::Left => self.zone = Zone::Buttons(at.saturating_sub(1)),
+                    Key::Right => self.zone = Zone::Buttons((at + 1).min(buttons.len() - 1)),
+                    Key::Ok => match buttons[at] {
+                        Button::Pause => self.toggle(now),
+                        Button::Subtitles | Button::Audio => {
+                            let kind = if buttons[at] == Button::Audio { Kind::Audio } else { Kind::Subtitles };
+                            if let Some(stream) = &self.stream {
+                                let rows = subs_menu::rows(kind, stream, &self.chosen());
+                                self.zone = Zone::Menu(kind, subs_menu::opening_row(&rows));
+                            }
+                        }
+                    },
+                    Key::Down | Key::Digit(_) => {}
+                }
+            }
+            Zone::Picture => match key {
+                Key::Back => return Outcome::Exit,
+                Key::Ok => self.toggle(now),
+                Key::Left => self.jump_by(-JUMP_MS, now),
+                Key::Right => self.jump_by(JUMP_MS, now),
+                Key::Down if self.stream.is_some() => self.zone = Zone::Buttons(0),
+                Key::Up | Key::Down | Key::Digit(_) => {}
+            },
+        }
         Outcome::Stay
     }
 
@@ -242,8 +709,14 @@ impl Player {
             self.keys.remove(0);
         }
         match acts? {
-            "play" => self.session.play(now),
-            "pause" => self.session.pause(now),
+            "play" => {
+                self.session.play(now);
+                self.poke(now);
+            }
+            "pause" => {
+                self.session.pause(now);
+                self.poke(now);
+            }
             "stop" => return Some(Outcome::Exit),
             "fast forward" => self.jump_by(FAST_JUMP_MS, now),
             "rewind" => self.jump_by(-FAST_JUMP_MS, now),
@@ -267,11 +740,18 @@ impl Player {
 
     pub fn moving(&self, now: u32) -> bool {
         let fading = !self.bar_pinned && (now.wrapping_sub(self.bar_until) as i32) > 0 && self.bar_alpha(now) > 0.0;
-        fading || matches!(self.session.state(), State::Loading | State::Loaded) || self.session.buffering()
+        fading || self.opening || matches!(self.session.state(), State::Loading | State::Loaded) || self.session.buffering()
     }
 
     pub fn wait_ms(&self, now: u32) -> Option<u32> {
-        let mut waits = vec![self.media.wait_ms(now), self.session.wait_ms(now)];
+        let mut waits = vec![self.media.wait_ms(now), self.session.wait_ms(now), self.reports.wait_ms(now)];
+        if let Some(at) = self.sub_again_at {
+            waits.push(Some((at.wrapping_sub(now) as i32).max(1) as u32));
+        }
+        if !self.cues.is_empty() && matches!(self.session.state(), State::Playing) {
+            // a cue comes or goes: look again soon
+            waits.push(Some(100));
+        }
         if let Some(jump) = &self.jump {
             waits.push(Some(JUMP_SETTLE_MS.saturating_sub(now.wrapping_sub(jump.last)).max(1)));
         }
@@ -307,9 +787,25 @@ impl Player {
         let duration = self.session.duration();
         let state = self.session.state().clone();
         let ends = match (&state, duration) {
-            (State::Playing | State::Paused, Some(length)) => Some(bar::ends_text(&clock::local(unix_now + length.saturating_sub(position) / 1000))),
+            (State::Playing | State::Paused, Some(length)) => Some(bar::ends_text(&clock::local(unix_now + length.saturating_sub(position) / 1000), crate::i18n::french())),
             _ => None,
         };
+        let focused = match self.zone {
+            Zone::Picture => None,
+            Zone::Buttons(at) => Some(at),
+            Zone::Menu(kind, _) => self.buttons().iter().position(|b| *b == if kind == Kind::Audio { Button::Audio } else { Button::Subtitles }),
+        };
+        let stream = self.stream.as_ref();
+        let buttons: Vec<String> = self
+            .buttons()
+            .iter()
+            .map(|b| match b {
+                Button::Pause if state == State::Paused => t("Play").to_string(),
+                Button::Pause => t("Pause").to_string(),
+                Button::Subtitles => format!("{} · {}", t("Subtitles"), subs::sub_short(stream.and_then(|s| self.sub.and_then(|i| s.subs.get(i))))),
+                Button::Audio => format!("{} · {}", t("Audio"), subs::audio_short(stream.and_then(|s| self.audio.and_then(|i| s.audio.get(i))))),
+            })
+            .collect();
         let probe = self.probe.then(|| self.probe_line(now));
         let failed = match &state {
             State::Failed(why) => Some(why.as_str()),
@@ -322,13 +818,26 @@ impl Player {
             ends,
             bar: self.bar_alpha(now),
             paused: state == State::Paused,
-            loading: matches!(state, State::Loading | State::Loaded) || self.session.buffering(),
+            loading: self.opening || matches!(state, State::Loading | State::Loaded) || self.session.buffering(),
             failed,
             jump: self.jump.as_ref().map(|j| bar::jump_text(j.delta)),
             probe,
             fake_picture: self.media.name() == "fake",
+            buttons: &buttons,
+            focused,
         };
+        let shown = view.bar;
         bar::draw(d, &view, now);
+        if let Some(text) = subs::cue_text(&self.cues, position, self.offset) {
+            let shown = shown.clamp(0.0, 1.0);
+            let baseline = subs::SUB_LOW_BASE + (bar::ABOVE_BAR - subs::SUB_LOW_BASE) * shown;
+            let text = text.to_string();
+            subs::draw(d, &mut self.layout, &text, baseline, 1.0);
+        }
+        if let (Zone::Menu(kind, at), Some(stream)) = (self.zone, &self.stream) {
+            let rows = subs_menu::rows(kind, stream, &self.chosen());
+            subs_menu::draw(d, kind, &rows, at);
+        }
     }
 
     #[cfg_attr(not(feature = "dev"), allow(dead_code))]
@@ -337,6 +846,16 @@ impl Player {
         info["media"] = json!(self.media.name());
         info["title"] = json!(self.title);
         info["keys"] = json!(self.keys);
+        if let Some(stream) = &self.stream {
+            info["item"] = json!(stream.item_id);
+            info["by"] = json!(if matches!(stream.by, source::By::Plugin(_)) { "plugin" } else { "jellyfin" });
+            info["audio"] = json!(self.audio.and_then(|i| stream.audio.get(i)).map(|a| a.index));
+            info["pipeline_audio"] = json!(self.session.audio_langs());
+            info["subtitle"] = json!(self.sub.and_then(|i| stream.subs.get(i)).map(|s| s.index));
+            info["cues"] = json!(self.cues.len());
+            info["offset"] = json!(self.offset);
+        }
+        info["opening"] = json!(self.opening);
         info
     }
 }
@@ -377,6 +896,36 @@ impl App {
         self.ensure_player(true);
     }
 
+    /// Opens a title in the player, full screen: the plugin's player first, else Jellyfin. When it cannot play here (no source plays it,
+    /// the window cannot carry video, the pipeline fails), the web Lumen plays it instead. For lot I1 (the Films tile, the Resume row).
+    #[cfg_attr(not(feature = "dev"), allow(dead_code))]
+    pub fn open_player(&mut self, request: PlayRequest) {
+        self.ensure_player(false);
+        let window = self.full_screen_video_window();
+        if cfg!(feature = "webos") && window.is_empty() {
+            note!("player: the window could not be exported for video");
+            self.close_player();
+            let ms = request.from_ms().unwrap_or(0);
+            return self.play_on_web(json!({"play": {"id": request.web_id(), "ticks": ms * 10_000}}));
+        }
+        let now = ticks();
+        if let Some(player) = self.player.as_mut() {
+            player.probe = false;
+            player.open(request, window, now);
+        }
+    }
+
+    /// the web Lumen plays the title (`{"play":{id,ticks}}`, app/src/lib/launchParams.ts)
+    fn play_on_web(&mut self, params: Value) {
+        note!("player: the web Lumen plays {}", params["play"]["id"]);
+        crate::bus::call(crate::LAUNCH, json!({"id": crate::films::WEB_LUMEN, "params": params}), 6000, move |reply| {
+            if let Err(why) = reply {
+                note!("player: the web Lumen: {}", why);
+                crate::toast(t("Lumen did not open").to_string(), true);
+            }
+        });
+    }
+
     pub fn player_load(&mut self, asked: &PlayAsked) -> Result<Value, String> {
         self.ensure_player(cfg!(feature = "dev"));
         let window = if fake_wanted(&asked.uri) { String::new() } else { self.full_screen_video_window() };
@@ -385,6 +934,10 @@ impl App {
         }
         let now = ticks();
         let Some(player) = self.player.as_mut() else { return Err("no player".into()) };
+        player.finish(now);
+        player.stream = None;
+        player.opening = false;
+        player.clear_subs();
         player.load(asked, &window, now);
         Ok(json!({"gen": player.session.gen(), "media": player.media.name(), "window": window, "start_ms": asked.start_ms, "start_by": format!("{:?}", asked.start_by)}))
     }
@@ -392,7 +945,9 @@ impl App {
     /// Closes the player and unloads its title. Answers the pipeline let go, if there was one.
     pub fn close_player(&mut self) -> Option<String> {
         let mut player = self.player.take()?;
-        let id = player.unload(ticks());
+        let now = ticks();
+        player.finish(now);
+        let id = player.unload(now);
         note!("player: closed{}", id.as_ref().map_or(String::new(), |id| format!(", {id} unloaded")));
         self.draw.see_through = false;
         self.placed_video = None;
@@ -430,10 +985,17 @@ impl App {
         if player.tick(now) {
             self.redraw = true;
         }
-        let ended = *player.state() == State::Ended && !player.probe;
+        let leave = player.take_leave();
         self.touched_at = now;
-        if ended {
-            self.close_player();
+        match leave {
+            Some(Leave::Done) => {
+                self.close_player();
+            }
+            Some(Leave::Web(params)) => {
+                self.close_player();
+                self.play_on_web(params);
+            }
+            None => {}
         }
     }
 
@@ -461,13 +1023,19 @@ impl App {
         self.home.toast_over(&mut self.draw, now);
     }
 
-    /// `host-shot.sh <out.png> player [probe] [ok|left|right…]`: a fake title 37 minutes in, the bar up
+    /// `host-shot.sh <out.png> player [probe] [down right ok…]`: a fake title 37 minutes in with its English subtitles on, the bar up
+    /// (the probe: the address alone, no subtitles)
     pub fn open_player_for_shot(&mut self, probe: bool) {
         self.ensure_player(probe);
+        self.player = Some(Player::with(probe, Arc::new(fake::FakeSources::default()), false));
         let Some(player) = self.player.as_mut() else { return };
-        player.probe = probe;
-        let asked = PlayAsked { uri: "fake:118".into(), start_ms: 2_232_000, start_by: StartBy::Seek, extra: Value::Null, title: "Dune : Deuxième partie".into() };
-        player.load(&asked, "", 0);
+        let title = "Dune : Deuxième partie";
+        if probe {
+            let asked = PlayAsked { uri: "fake:118".into(), start_ms: 2_232_000, start_by: StartBy::Seek, extra: Value::Null, title: title.into() };
+            player.load(&asked, "", 0);
+        } else {
+            player.open(PlayRequest::Ask { id: "0123456789abcdef0123456789abcdef".into(), from_s: Some(2232.0), title: title.into(), title_id: None }, String::new(), 0);
+        }
         for now in (0..=1500).step_by(20) {
             player.tick(now);
         }
@@ -486,6 +1054,16 @@ impl App {
                 Err(why) => json!({"error": why}),
             }),
             "unload" => said(&answer, json!({"unloaded": self.close_player()})),
+            // `open <jellyfin id> [fromS]`: as the Films screens will (lot I1)
+            "open" => {
+                let mut words = rest.split_whitespace();
+                let Some(id) = words.next().filter(|id| id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric())) else {
+                    return said(&answer, json!({"error": "open <id> [fromS]"}));
+                };
+                let from_s = words.next().and_then(|s| s.parse::<f64>().ok());
+                self.open_player(PlayRequest::Ask { id: id.to_string(), from_s, title: id.to_string(), title_id: None });
+                said(&answer, json!({"opening": id}));
+            }
             "media" => self.media_call(rest, answer),
             _ => {
                 let Some(player) = self.player.as_mut() else { return said(&answer, json!({"error": "the player is not open: play <url> first"})) };
@@ -619,5 +1197,155 @@ mod tests {
         assert_eq!(p.media_key(0, SC_STOP, 1300), Some(Outcome::Exit));
         assert_eq!(p.media_key(1234, 999, 1300), None);
         assert_eq!(p.keys.len(), 4);
+    }
+
+    fn run(p: &mut Player, from: u32, to: u32) {
+        let mut now = from;
+        while now <= to {
+            p.tick(now);
+            now += 20;
+        }
+    }
+
+    fn opened(from_s: Option<f64>) -> (Player, Arc<fake::FakeSources>) {
+        let sources = Arc::new(fake::FakeSources::default());
+        let mut p = Player::with(false, sources.clone(), false);
+        p.open(PlayRequest::Ask { id: "0123456789abcdef0123456789abcdef".into(), from_s, title: "Film".into(), title_id: Some("film1".into()) }, String::new(), 0);
+        run(&mut p, 0, 1500);
+        (p, sources)
+    }
+
+    fn heard_track(p: &mut Player) -> Option<u64> {
+        p.session.info(0)["heard"]["trackSelected"]["index"].as_u64()
+    }
+
+    #[test]
+    fn a_title_opens_at_its_place_with_english_subtitles_on_its_english_audio() {
+        let (mut p, sources) = opened(Some(2232.0));
+        assert_eq!(*p.state(), State::Playing);
+        let at = p.session.position(1500);
+        assert!((2_232_000..2_234_000).contains(&at), "{at}");
+        let stream = p.stream.clone().unwrap();
+        assert_eq!(p.audio.map(|i| stream.audio[i].index), Some(1), "the default track, English");
+        assert_eq!(p.sub.map(|i| stream.subs[i].index), Some(3), "English subtitles on English audio");
+        assert_eq!(subs::cue_text(&p.cues, at, p.offset), Some("- You should not have come here.\n- I had no choice."));
+        assert_eq!(heard_track(&mut p), Some(0), "English is the pipeline's first track");
+        assert_eq!(sources.heard()[..2], ["open 0123456789abcdef0123456789abcdef".to_string(), "subtitle 3".into()]);
+    }
+
+    #[test]
+    fn reports_a_start_every_ten_seconds_after_a_pause_and_one_stop_with_the_choices_sent() {
+        let (mut p, sources) = opened(Some(600.0));
+        run(&mut p, 1520, 12_000);
+        p.key(Key::Ok, 12_000);
+        run(&mut p, 12_020, 12_500);
+        p.finish(12_500);
+        p.finish(12_600);
+        let reports: Vec<String> = sources.heard().into_iter().filter(|h| !h.starts_with("subtitle") && !h.starts_with("open")).collect();
+        assert_eq!(reports.len(), 5, "{reports:?}");
+        assert!(reports[0].starts_with("Start 60"));
+        assert!(reports[1].starts_with("Progress 61") && reports[1].ends_with("false"), "{reports:?}");
+        assert!(reports[2].starts_with("Progress") && reports[2].ends_with("true"), "the pause is heard at once: {reports:?}");
+        assert!(reports[3].starts_with("Stop"));
+        assert_eq!(reports[4], "flush");
+    }
+
+    #[test]
+    fn when_nothing_plays_it_here_the_web_lumen_gets_it_from_the_same_place() {
+        let sources = Arc::new(fake::FakeSources { refuse: true, ..Default::default() });
+        let mut p = Player::with(false, sources, false);
+        p.open(PlayRequest::Ask { id: "0123456789abcdef0123456789abcdef".into(), from_s: Some(90.0), title: "F".into(), title_id: None }, String::new(), 0);
+        p.tick(20);
+        assert_eq!(p.take_leave(), Some(Leave::Web(json!({"play": {"id": "0123456789abcdef0123456789abcdef", "ticks": 900_000_000u64}}))));
+    }
+
+    #[test]
+    fn a_pipeline_that_fails_mid_play_hands_the_title_to_the_web_lumen_where_it_was() {
+        let (mut p, _) = opened(Some(600.0));
+        let gen = p.session.gen();
+        let id = p.session.media_id().unwrap().to_string();
+        p.session.heard(gen, media::Event::Message(json!({"error": {"mediaId": id, "errorCode": 7}})), 1600);
+        p.tick(1620);
+        let Some(Leave::Web(params)) = p.take_leave() else { panic!("no hand-over") };
+        let ticks = params["play"]["ticks"].as_u64().unwrap();
+        assert!((6_000_000_000..6_020_000_000).contains(&ticks), "{ticks}");
+    }
+
+    #[test]
+    fn the_end_leaves_the_player() {
+        let sources = Arc::new(fake::FakeSources::default());
+        let mut p = Player::with(false, sources, false);
+        p.open(PlayRequest::Ask { id: "0123456789abcdef0123456789abcdef".into(), from_s: Some(118.0 * 60.0 - 3.0), title: "F".into(), title_id: None }, String::new(), 0);
+        run(&mut p, 0, 8000);
+        assert_eq!(p.take_leave(), Some(Leave::Done));
+    }
+
+    #[test]
+    fn down_reaches_the_buttons_and_the_subtitle_menu_turns_them_off_and_the_choice_is_kept() {
+        let (mut p, sources) = opened(Some(2232.0));
+        assert_eq!(p.key(Key::Down, 1600), Outcome::Stay);
+        assert_eq!(p.zone, Zone::Buttons(0));
+        p.key(Key::Right, 1620);
+        p.key(Key::Ok, 1640);
+        assert_eq!(p.zone, Zone::Menu(Kind::Subtitles, 2), "opens on the English track");
+        p.key(Key::Up, 1660);
+        p.key(Key::Ok, 1680);
+        assert_eq!((p.sub, p.cues.len(), p.zone), (None, 0, Zone::Buttons(1)));
+        assert_eq!(p.choices.subtitle("film1"), Some(subs::Kept::Off));
+        assert!(sources.heard().contains(&"keep subtitle film1 None".to_string()));
+        assert_eq!(p.key(Key::Back, 1700), Outcome::Stay, "Back leaves the buttons first");
+        assert_eq!(p.zone, Zone::Picture);
+        assert_eq!(p.key(Key::Back, 1720), Outcome::Exit);
+        // the same film again: subtitles stay off
+        p.open(PlayRequest::Ask { id: "0123456789abcdef0123456789abcdef".into(), from_s: None, title: "Film".into(), title_id: Some("film1".into()) }, String::new(), 2000);
+        p.tick(2020);
+        assert_eq!(p.sub, None);
+    }
+
+    #[test]
+    fn the_timing_row_moves_the_cues_and_is_kept_for_the_file() {
+        let (mut p, sources) = opened(Some(2232.0));
+        p.key(Key::Down, 1600);
+        p.key(Key::Right, 1620);
+        p.key(Key::Ok, 1640);
+        for _ in 0..3 {
+            p.key(Key::Up, 1660);
+        }
+        p.key(Key::Right, 1680);
+        p.key(Key::Right, 1700);
+        assert_eq!(p.offset, 0.5);
+        assert_eq!(p.choices.offset("0123456789abcdef0123456789abcdef"), 0.5);
+        assert!(sources.heard().contains(&"keep offset 0123456789abcdef0123456789abcdef 0.5".to_string()));
+        assert_eq!(subs::cue_text(&p.cues, 2_227_600, p.offset).map(|t| &t[..5]), Some("- You"), "shown half a second earlier");
+    }
+
+    #[test]
+    fn the_audio_menu_switches_by_language_in_the_pipelines_order_and_keeps_it() {
+        let (mut p, sources) = opened(Some(600.0));
+        p.key(Key::Down, 1600);
+        p.key(Key::Right, 1620);
+        p.key(Key::Right, 1640);
+        p.key(Key::Ok, 1660);
+        assert_eq!(p.zone, Zone::Menu(Kind::Audio, 0));
+        p.key(Key::Down, 1680);
+        p.key(Key::Ok, 1700);
+        run(&mut p, 1720, 1800);
+        assert_eq!(heard_track(&mut p), Some(1), "French is the pipeline's second track");
+        assert_eq!(p.choices.audio("film1").as_deref(), Some("fre"));
+        assert!(sources.heard().contains(&"keep audio film1 Some(\"fre\")".to_string()));
+    }
+
+    #[test]
+    fn a_subtitle_still_on_its_way_is_asked_for_again() {
+        let (mut p, _) = opened(Some(600.0));
+        let gen = p.sub_asked;
+        p.subtitle_arrived(gen, Ok(lumen_plugin_api::SubtitleLoad { state: SubtitleState::Partial, until: 30.0, vtt: "WEBVTT\n\n00:01.000 --> 00:02.000\nx\n".into() }), 2000);
+        assert_eq!((p.cues.len(), p.sub_again_at), (1, Some(2000 + SUB_AGAIN_MS)));
+        p.subtitle_arrived(gen.wrapping_sub(1), Ok(lumen_plugin_api::SubtitleLoad { state: SubtitleState::Ready, until: 0.0, vtt: String::new() }), 2100);
+        assert_eq!(p.cues.len(), 1, "an older answer is not taken");
+        p.tick(2000 + SUB_AGAIN_MS);
+        p.tick(2020 + SUB_AGAIN_MS);
+        assert_eq!(p.sub_again_at, None);
+        assert_eq!(p.cues.len(), 2, "the whole file came");
     }
 }
