@@ -1,11 +1,11 @@
 // Settings > Films & series in Lumen Native (docs/plans/native-films.md, lot N1): the Jellyfin address, Quick Connect, sign out, where a
-// title plays, the most the player asks of the server, the For you row, and each installed plugin's switch and own rows (Ciné Pierro's
+// title plays and where Films & series opens (I1), the most the player asks of the server, the For you row, and each installed plugin's switch and own rows (Ciné Pierro's
 // server address and pairing), drawn from its `settings()` as the web's app/src/plugins/settings.ts draws them.
 //
 // Where things are kept:
 // - the sign-in, the typed address and Lumen Native's device id: the store's `jellyfin.json` (jellyfin.rs says the shape and how it
 //   stands with the web Lumen's sign-in);
-// - Play in and the bitrate: the store's `films.json`, Lumen Native's alone (the web Lumen rewrites the shared settings with only the keys
+// - Open Films & series in, Play in and the bitrate: the store's `films.json`, Lumen Native's alone (the web Lumen rewrites the shared settings with only the keys
 //   it knows, so a native key there would not last);
 // - For you: the shared settings' `aiRow`, the web Lumen's own key, so both apps show the same;
 // - the plugin switches: the store's `plugins.json` (plugins.rs), the plugins' own values in their storage.
@@ -29,6 +29,7 @@ pub const ADDRESS: &str = "jf-url";
 pub const QUICK: &str = "jf-quick";
 pub const SIGN_OUT: &str = "jf-signout";
 pub const PLAY_IN: &str = "films-play-in";
+pub const FILMS_IN: &str = "films-open-in";
 pub const BITRATE: &str = "films-bitrate";
 pub const FOR_YOU: &str = "films-for-you";
 const PLUGIN: &str = "plugin:";
@@ -48,23 +49,26 @@ pub enum Answer {
     Config(Vec<(String, Value)>),
 }
 
-// ---------- Play in and the bitrate (films.json) ----------
+// ---------- Open Films & series in, Play in and the bitrate (films.json) ----------
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Prefs {
     /// play in Lumen Native's own player; false: the web Lumen's (the default until the native player is verified)
     pub play_native: bool,
+    /// the Films & series tile, « Ce soir ? » and the Films launches open Lumen Native's own screens; false: the web Lumen's (lot I1)
+    pub films_native: bool,
     pub max_bitrate: Option<u64>,
 }
 
 impl Prefs {
     pub fn parse(text: Option<&str>) -> Prefs {
         let v: Value = text.and_then(|t| serde_json::from_str(t).ok()).unwrap_or(Value::Null);
-        Prefs { play_native: v["playIn"].as_str() == Some("native"), max_bitrate: v["maxBitrate"].as_u64().filter(|b| BITRATES.contains(&Some(*b))) }
+        Prefs { play_native: v["playIn"].as_str() == Some("native"), films_native: v["filmsIn"].as_str() == Some("native"), max_bitrate: v["maxBitrate"].as_u64().filter(|b| BITRATES.contains(&Some(*b))) }
     }
 
     pub fn text(&self) -> String {
-        json!({"playIn": if self.play_native { "native" } else { "web" }, "maxBitrate": self.max_bitrate}).to_string()
+        let place = |native: bool| if native { "native" } else { "web" };
+        json!({"playIn": place(self.play_native), "filmsIn": place(self.films_native), "maxBitrate": self.max_bitrate}).to_string()
     }
 }
 
@@ -79,7 +83,7 @@ fn save_prefs(p: &Prefs) {
     bump();
 }
 
-/// Play in: the player and the Films screens (P1, I1) ask this.
+/// Play in (and Open Films & series in, `films_native`): films/route.rs reads both from `prefs()` at each decision (I1).
 #[allow(dead_code)]
 pub fn plays_natively() -> bool {
     prefs().play_native
@@ -315,6 +319,8 @@ pub fn rows(config: &Value, f: &Facts) -> Vec<Opt> {
     }
 
     let places = vec![t("Web Lumen").to_string(), t("Lumen Native").to_string()];
+    let at = usize::from(f.prefs.films_native);
+    out.push(row(FILMS_IN, t("Open Films & series in"), t("Where the Films & series tile, « Ce soir ? » and the Films & series launches open. Web Lumen: its screens, as until now. Lumen Native: its own screens, still being checked on the TV."), places[at].clone(), Kind::List { labels: places.clone(), values: vec![json!("web"), json!("native")], at, picks: None }));
     let at = usize::from(f.prefs.play_native);
     out.push(row(PLAY_IN, t("Play in"), t("Where a title plays. Web Lumen: its player, as until now. Lumen Native: its own player, still being checked on the TV."), places[at].clone(), Kind::List { labels: places, values: vec![json!("web"), json!("native")], at, picks: None }));
 
@@ -439,11 +445,12 @@ pub fn plugin_typed(registry: &Registry, rest: &str, value: &str) -> Option<Answ
     Some(Answer::Stay)
 }
 
-/// A pick on Play in or the bitrate; none: not this page's.
+/// A pick on Open Films & series in, Play in or the bitrate; none: not this page's.
 pub fn chosen(id: &str, index: usize) -> Option<Answer> {
     let mut p = prefs();
     match id {
         PLAY_IN => p.play_native = index == 1,
+        FILMS_IN => p.films_native = index == 1,
         BITRATE => p.max_bitrate = *BITRATES.get(index)?,
         _ => return None,
     }
@@ -546,10 +553,11 @@ mod tests {
 
     #[test]
     fn play_in_and_the_bitrate_are_kept_and_an_odd_file_reads_as_the_defaults() {
-        assert_eq!(Prefs::parse(None), Prefs { play_native: false, max_bitrate: None });
+        assert_eq!(Prefs::parse(None), Prefs { play_native: false, films_native: false, max_bitrate: None });
         assert_eq!(Prefs::parse(Some("not json")), Prefs::default());
-        assert_eq!(Prefs::parse(Some(r#"{"playIn":"native","maxBitrate":7}"#)), Prefs { play_native: true, max_bitrate: None });
-        let p = Prefs { play_native: true, max_bitrate: Some(40_000_000) };
+        assert_eq!(Prefs::parse(Some(r#"{"playIn":"native","maxBitrate":7}"#)), Prefs { play_native: true, films_native: false, max_bitrate: None });
+        assert_eq!(Prefs::parse(Some(r#"{"filmsIn":"native"}"#)), Prefs { play_native: false, films_native: true, max_bitrate: None });
+        let p = Prefs { play_native: true, films_native: true, max_bitrate: Some(40_000_000) };
         let file = std::env::temp_dir().join(format!("lumen-films-{}.json", std::process::id()));
         std::fs::write(&file, p.text()).unwrap();
         assert_eq!(Prefs::parse(std::fs::read_to_string(&file).ok().as_deref()), p);
@@ -557,7 +565,7 @@ mod tests {
     }
 
     fn facts(signed: Option<Jellyfin>, own: bool, quick: Quick) -> Facts<'static> {
-        Facts { own: signed.clone().filter(|_| own), signed, address: URL.into(), quick, prefs: Prefs { play_native: false, max_bitrate: Some(20_000_000) }, registry: None }
+        Facts { own: signed.clone().filter(|_| own), signed, address: URL.into(), quick, prefs: Prefs { play_native: false, films_native: false, max_bitrate: Some(20_000_000) }, registry: None }
     }
 
     fn find<'a>(all: &'a [Opt], id: &str) -> Option<&'a Opt> {
@@ -573,6 +581,8 @@ mod tests {
         assert!(find(&all, SIGN_OUT).is_none());
         assert_eq!(find(&all, PLAY_IN).unwrap().value, "Web Lumen");
         assert!(find(&all, PLAY_IN).unwrap().flips());
+        assert_eq!(find(&all, FILMS_IN).unwrap().value, "Web Lumen");
+        assert!(find(&all, FILMS_IN).unwrap().flips());
         assert_eq!(find(&all, BITRATE).unwrap().value, "20 Mb/s");
         assert_eq!(find(&all, FOR_YOU).unwrap().value, "On");
         assert!(all.iter().all(|o| o.group == Group::Media));

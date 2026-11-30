@@ -400,6 +400,8 @@ NATIVE = {
 "Max bitrate": "Débit maximal",
 "More in the web Lumen": "Plus dans le Lumen web",
 "Play in": "Lire dans",
+"Open Films & series in": "Ouvrir Films & séries dans",
+"Where the Films & series tile, « Ce soir ? » and the Films & series launches open. Web Lumen: its screens, as until now. Lumen Native: its own screens, still being checked on the TV.": "Où s'ouvrent la tuile Films & séries, « Ce soir ? » et les lancements vers Films & séries. Lumen web : ses écrans, comme jusqu'ici. Lumen Native : ses propres écrans, encore en cours de vérification sur la TV.",
 "Quick Connect code %s: type it in Jellyfin, avatar > Quick Connect": "Code Quick Connect %s : tape-le dans Jellyfin, avatar > Quick Connect",
 "Quick Connect is off on this server, or it did not answer": "Quick Connect est désactivé sur ce serveur, ou il n'a pas répondu",
 "Seerr, the picks server and the new seasons are still set in the web Lumen: this opens its Settings on that page.": "Seerr, le serveur de suggestions et les nouvelles saisons se règlent encore dans le Lumen web : ceci ouvre ses Réglages sur cette page.",
