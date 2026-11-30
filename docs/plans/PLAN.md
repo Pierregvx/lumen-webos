@@ -48,6 +48,12 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] Lumen Native's player spike (2026-11-30, branch `native/player-spike`, `docs/plans/native-films.md` section 1) **(verify)**:
+      on a dev build, `{"view":"player-probe"}` or `tools/tv/nctl.mjs play <url> [startMs]` loads a title on `com.webos.media` through a
+      second bus handle (`com.webos.media.client.lumen`), with the window exported, placed full screen and cleared to alpha 0, and the
+      bar drawn over it (`native/lumen/src/player/`). Steps a to k of the plan's table decide whether the player moves to Rust: picture
+      and sound within 3 s, the start position, jumps, `unload` on Back, Home and quit (no pipeline left), audio and text tracks, HLS,
+      Dolby Vision, memory, and the scancodes of the remote's media keys (`nctl.mjs state`, field `keys`).
 - [ ] Switching between the web Lumen and Lumen Native (2026-11-30, branch `native/scripts-switch`) **(verify)**:
       `sh /var/lib/homehook/home-switch.sh native` then `web` (`docs/home-and-power-on.md`). Tested against fake folders only
       (`tools/tv/switch_test.sh`, `tools/tv/remote_test.py`). Check on the TV: after `native`, Home, Exit and Back open Lumen Native (the
