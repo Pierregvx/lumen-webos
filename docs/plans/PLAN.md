@@ -136,6 +136,36 @@ server made from the contract's examples, built in from the draft folder; not on
       empty screen and cost a key, and the slide of the whole screen lagged (the owner, confirmed by a design review). Settings > Home
       Screen > Hide the dock is now Off or After idle, Off by default; a saved Down arrow becomes Off, Both becomes After idle. Type check
       and build pass (in Docker on the NAS). Check: Down on the Live TV row does nothing; After idle still hides the dock after 30 s.
+- [ ] « Ce soir ? » on the Disney+ button (2026-11-29, branch `claude/tonight-key` on `tv-1129-native-web`; Ciné Pierro `b5a4311`, its
+      plugin reads `GET /api/tv/v1/tonight`) **(verify)**: built and tested (app 18/18, plugin 33/33), **not installed** (the install was
+      stopped by the agent's safety check; the owner says when). Then `tools/tv/remote.py apply --yes --label ce-soir` binds Disney+ (1042)
+      to `{"view":"tonight"}`. Check: Disney+ from another app opens Lumen on the home screen with the Resume row titled « Ce soir ? » and
+      three titles, focused; OK plays one; Disney+ again draws three others; Home, or leaving Lumen, gives the Resume row back. Lumen Native
+      has no films yet, so this key stays on the web Lumen when Home moves to Native.
+- [ ] The web side of the bridge with Lumen Native (2026-11-30, branch `web/native-bridge-2`, on `tv-1129-native-web`) **(verify)**:
+      `{"live":"jf:<id>","from":…}` opens the live player on that IPTV channel and Back goes back to `from` (not when Lumen went to the
+      back); `{"view":"settings","page":"media"}` opens Settings > Films & series alone, and Back goes back to `from`. Lumen writes the Live
+      TV row's IPTV channels to `/var/lib/homehook/livetv-row.json` (`app/src/lib/liveRowFile.ts`, format in `native/lumen/src/iptv_row.rs`)
+      when the row or what is on changes. `lumen-config.json` is read again after start-up and each time Lumen comes back in front, and
+      each write changes only the keys Lumen changed, on top of the file's copy (`app/src/lib/configMerge.ts`, Lumen Native's own keys
+      kept). Settings > Home and Power shows "Lumen Native" when the scripts point at it, and OK there leaves it alone. Tested in Node
+      (`app/test/native-bridge.test.mjs`) only. Check: OK on a native Live TV tile, Back; a tile moved in Lumen Native survives a setting
+      changed here, and the other way round; `cat /var/lib/homehook/livetv-row.json` has the row, no `api_key`.
+- [ ] Films & series takes up Ciné Pierro's page (2026-11-29, branch `web/films-from-cine`, plugin branch `tv/films-from-cine` in
+      cine-pierro) **(verify)**: « Reste 97 min · fin à 22 h 00 » on a title begun and « fin à » in the player's bar; the title's
+      lettering in place of its name (fades in, name when none); « Tes séries reviennent » and « Pas encore vus » under Resume in the
+      Library; « 4K · Dolby Vision · Atmos · VF » under the facts and « 4K » on posters; « IMDb 8,6 · RT 95 % · Lb 4,3 » in the facts' line;
+      « Pour tes goûts » rows before Trending. Seen only in a headless Chrome against a fake Jellyfin (no plugin). Check on the TV: the
+      lettering loads from Jellyfin (episodes: their series'), nothing under it moves, the buttons stay clear of the rows; the plugin parts
+      with the real server.
+- [ ] The Source button opens Lumen's Inputs panel (2026-11-29, branch `claude/remote-keys`, `docs/remote.md`) **(verify)**: on the TV
+      since 2026-11-29 22:00, bound with `tools/tv/remote.py apply --label source-inputs`. The installed build is the Mac's
+      `tv-1128-seek-pictures`, which lacks the branch, so a stopgap script was added to it from the NAS: `assets/source-inputs.js`, loaded
+      by `index.html` (copy `index.html.bak-avant-source-inputs`); it opens the panel through the top bar's Inputs pill. Seen working in
+      the hidden page over DevTools (three presses: Live TV, Freebox, HDMI 2; Back closes). **Before the next `deploy:home`, merge
+      `claude/remote-keys` into the branch you build**, or Source only brings Lumen to the front. Check: Source from another app, an
+      HDMI input and Lumen; each next press moves one input down; OK switches; Back closes; Input held down still opens LG's Input Hub.
+      Undo: `remote.py restore keybinds.json.bak-avant-source-inputs --yes`.
 - [ ] The picture of the moment a jump aims at (2026-11-28, branch `claude/seek-pictures-tv`, on top of `claude/subs-live-tv`) **(verify)**:
       Left/Right (10 s, held 30 s) and the remote's ⏩/⏪ show, over the progress line at the place aimed at, Jellyfin's trickplay picture
       of that moment (`app/src/lib/trickplay.ts`: the sheet `/Videos/{id}/Trickplay/320/{n}.jpg` as a background, moved with
@@ -153,7 +183,13 @@ server made from the contract's examples, built in from the draft folder; not on
       « Téléchargement des sous-titres… » (with « Prêts jusqu'à … » once some are out) while the film is past them. Check on a film
       whose subtitles were never taken out: the note shows, the subtitles come within a minute from the start, the note goes once they
       are whole; and that a film whose subtitles are already out shows no note at all. Built and type-checked with the plugin, not run.
-
+- [ ] The UX review fixes of 2026-11-15 (branch `fix/ux-player`) **(verify)**: in the player, the opening shows the title's picture with
+      a turning ring, a file that will not play asks « Open it in Jellyfin / Close » instead of opening Jellyfin by itself, the subtitle
+      menu scrolls past eight tracks, and an Audio button shows on a film with several audio tracks and switches them (only if webOS
+      gives `video.audioTracks` with as many tracks as Jellyfin lists: if the button never shows on a VO + VF film, it does not).
+      In Films & series: with the NAS off, Library and Discover name the server at once and OK reads again; a search says
+      Searching… then which server did not answer; the focus stays on Cast when Trailer arrives. On home: a refused Jellyfin sign-in
+      keeps the tile and says why. `GET /prepared` stops in standby and while a film plays (the NAS's log).
 - [ ] Upstream 2.2.0 merged into the fork (2026-11-11, branch `claude/merge-upstream-2-2-7857a1`) **(verify)**, installed on the TV
       that evening with the plugin (and Lumen Guide). **Switch-on seen working, 2026-11-11, the owner at home:** TV scripts updated (the
       old ones kept in `/var/lib/homehook/backup-avant-upstream-2-2/`), Home takeover and power-on set to Lumen, then a reboot: Lumen was
@@ -194,6 +230,15 @@ Add new items here, with the branch and what to check. Delete an item once Sam h
 - [ ] Pairing with Ciné Pierro (in the plugin; server deployed and plugin build installed 2026-11-11). Pairing seen on 2026-11-12: Pair
       showed a code, typed in Réglages > TV it paired the TV as the main account. **(verify)** what is left: a request from the TV still
       approved at once; unpairing there makes the next Films & series call fall back to the TV's Jellyfin sign-in, and Pair shows again.
+- [ ] Review fixes of 2026-11-12 (branch `fix/review-2026-11-12`) **(verify)**. Not installed. Built and type-checked only. To try:
+      with the video wallpaper on, play a film, press Home to another app and come back: the clip does not load behind the player;
+      close a film started from Films & series: no clip starts behind that screen. Control Center's picture button over a film or an
+      IPTV channel: the player closes (Jellyfin keeps the place), the screensaver shows with no sound under it. A film paused for
+      more than 15 s while the NAS is asleep, or the TV in standby during a start: Jellyfin's app does not open by itself. Several
+      episodes in a row, and fast zaps on IPTV: each plays (the old video is let go at once). Cold start, then at once an IPTV channel
+      from the Live TV row that is not a favourite: once the full list has come, the banner still names it and Up/Down go from it.
+      Films & series: move down two rows in Library on opening; the focus stays on its shelf while the others come in.
+
 - [ ] Plugins and Ciné Pierro (branch `claude/tv-v1-parite-6eb48b`, the section above) **(verify)**. Not installed. Built with the plugin:
       Settings > Plugins shows Ciné Pierro on, its Server row says « v1.2 »; turned off, Films & series is Lumen's own again; Discover's rows come in the page's
       order (For you, Watch later, Trending, Platforms, Popular films, Film genres, Popular series, Series genres, the categories, Films and
@@ -384,6 +429,16 @@ Add new items here, with the branch and what to check. Delete an item once Sam h
       dimming looks the same as before.
 - [ ] App names drop a store tagline (2026-11-02, from juanrusch's fork): "Spotify - Music and Podcasts" reads "Spotify", and a long name
       in the dock ends in "…" inside the focused glass.
+- [ ] Requests from the TV (2026-11-15, branch `fix/ux-requests`, with the Ciné Pierro plugin of cine-pierro `fix/ux-tv-requests`,
+      contract revision 12) **(verify)**. Request on a film opens « Quelle qualité ? » (`components/QualityPanel.tsx`): 4K, 1080p, 720p and
+      Meilleure dispo, each with its sources once the server has looked (a few seconds), the focus on the sharpest that comes; OK on one asks
+      in that picture (Seerr shows the profile, HD-1080p for 1080p); « Tout de suite » is a row ticked with OK when Ciné Pierro's `/me` says
+      `now`. A series: its seasons first, the focus on the first season (never on a row that sends), « Toutes les saisons manquantes » ticks
+      them all, « Demander (n) » then the pictures. Lumen without a plugin: a film's Request asks « Le demander ? » first. A series partly
+      here has « + Saisons manquantes » beside Play. The New season tile asks through the plugin (the person's own request) when it is on.
+      Badges: « Refusée », « À approuver », « 37 % » on the home row and the posters. OK on a request of the home row opens Films & series on
+      it (« Tes demandes »). « Noter » starts from the score shown. A film finished from Films & series asks its score over that screen
+      (check the panel is above it, and that Films & series takes no keys meanwhile).
 
 ---
 
@@ -419,8 +474,9 @@ Add new items here, with the branch and what to check. Delete an item once Sam h
       along the row (`docs/research/frame-rate.md` > The Resume row).
 
 ### Spikes (yes/no answers, noted in `docs/research/spikes.md`)
-- [ ] Recents button: rebind it with Input Hook to launch Lumen with `{"view":"recent"}`.
-- [ ] Colour buttons: which does this remote have, and which key codes reach the app? (Gates the colour-button idea in Later.)
+- [ ] The MR24's buttons with no code yet (123, the microphone, and a Recents or colour key if it has one): press each once, then
+      `tools/tv/remote.py history` names the new codes. Fill the table in `docs/remote.md`. (Colour buttons and Recents were spikes for
+      the older remote; the MR24 sent none of them in the 2026-11-29 history.)
 - [ ] `https://sylvan.apple.com/` videos play directly (then the plain HTTP fallback in `lib/wallpaperVideo.ts` goes).
 - [ ] `hosts-extra`: capture what this TV calls (LG ads and tracking) and fill it in. It is empty now.
 
@@ -459,12 +515,20 @@ In rough order of value:
 1. Picture and sound mode per app (root; `watch.sh` already knows which app is in front).
 2. YouTube subscriptions row (YouTube Data API, TV sign-in with a code), opening videos in youtube-webos with its `contentTarget` launch
    parameter (`{"contentTarget":"v=<id>"}` is documented; `target` is not).
-3. Long-press shortcuts per app (for example YouTube: Subscriptions, Search).
-4. Bedtime button: lower backlight, Eye Comfort and sleep timer together (all three work as root).
-5. Colour buttons (if the spike finds any reach the app): Settings > Remote, an action per button (open an app, Control Center, screen off,
-   sleep timer, picture mode, screensaver, nothing). Optionally Input Hook mappings so they work inside other apps too.
-6. Auto-switch to an HDMI input when its device turns on; power off when idle.
-7. One language on screen: French everywhere but names (the subtitle menu mixes English and French, seen 2026-11-10).
+3. Remote buttons (`docs/remote.md`, ideas of 2026-11-29; each is one line in `tools/tv/remote-binds.json` plus what it opens).
+   Free now: Prime Video (a copy of the gear) and Disney+ (nothing).
+   - "Soirée ciné" on Prime Video: one press dims the living-room lights, sets the Sonos and the picture mode, and opens Films & séries.
+     Needs a scene route in `lumen-recos` (the HA token stays on the server), so its server part goes in Ciné Pierro's roadmap once
+     chosen. It acts in the house: try it at home. Medium cost.
+   - Bedtime on a long-unused key: lower backlight, Eye Comfort and sleep timer together (all three work as root).
+   - A button that means something else per app, as `watch.sh` already does for GUIDE (for example Prime Video = Skip intro in Lumen's
+     player, Control Center elsewhere). Medium cost, the binds rewritten as the app in front changes.
+   - Long press: Input Hook has none (only Input held down has its own code). A root daemon timing presses on `/dev/input` would add it,
+     at the cost of a delay on every press of that button. High cost; only if a short press runs out.
+   - Not touched: the microphone (LG's and YouTube's voice search), Back, OK, the arrows and Power (`remote.py` refuses them).
+4. Settings > Remote in Lumen: an action per button, written through `lib/root.ts`, once the binds above have settled.
+5. Auto-switch to an HDMI input when its device turns on; power off when idle.
+6. One language on screen: French everywhere but names (the subtitle menu mixes English and French, seen 2026-11-10).
 
 ## Parked
 

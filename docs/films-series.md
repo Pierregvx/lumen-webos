@@ -36,7 +36,14 @@ signs Lumen out and the row goes.
 ## The Films & series screen
 
 Three tabs (Library, Discover, Search; Discover only with Seerr set up). The focused title fills the screen behind the rows a moment after
-the focus stops, with its year, length, genres, rating and summary, and its buttons.
+the focus stops, with its year, length, genres, rating and summary, and its buttons. A title begun says what is left and when it would end
+in place of its length, « Reste 97 min · fin à 22 h 00 » (from Jellyfin's place and the title's length; the time follows the TV's clock,
+in French « 22 h 00 », and moves on each minute; `lib/left.ts`). The title's lettering (Jellyfin's Logo, an episode its series', or a
+plugin's `logoUrl`) takes the place of its name, in a box 120 px high and at most 640 px wide, faded in once loaded (opacity only), with
+the summary on two lines then; the name shows when there is none or it does not load. Under the facts, what is here says its picture and sound,
+« 4K · Dolby Vision · Atmos · VF » (a plugin's `quality`: Ciné Pierro reads the files), and a poster says « 4K » in its top left corner
+when all of it is (plain dark ground, no blur). With a plugin's catalog, the scores from other sites take the place of the one « ★ 7.3 » in the facts' line, as text,
+« IMDb 8,6 · RT 95 % · Lb 4,3 » (three at most, no coloured pills: they read badly from the sofa).
 
 Library opens on **Resume**: the home screen's Resume row, Jellyfin's titles only (an episode shows its series, with "S2 E4 · Its title"
 first in the facts). Every title has a **Rate** button among its buttons, as Ciné Pierro's title sheet: ☆ Rate, or ★ 8/10 once rated. It
@@ -44,8 +51,12 @@ opens the same 1 to 10 panel ("Your rating", starting at the score given); OK ke
 cancels. A library title is kept by its Jellyfin id (an episode rates its series), a Seerr title seen elsewhere by its TMDB id
 (`tmdb:tv:2190`), as Ciné Pierro does. Requesting a series with many seasons (South Park, 30) scrolls the list of seasons with the focus.
 
-- **Library**: Recently added, Films, Series, then the six best-filled genres. OK twice plays (see the buttons below).
-- **Discover**: Seerr's trending, popular and upcoming films. Badges: Available (in the library: Play plays it), Requested, a percentage
+- **Library**: under Resume, a plugin's own rows (Ciné Pierro's **Your series coming back**: the followed series with a new season within
+  60 days, each with its day on its poster; a series already shown with a New season badge is left out), then **Not watched yet** (what is
+  here and was never begun, the latest added first, 40 at most; the plugin's list when it gives one, else Jellyfin's, without what Resume
+  shows or this TV rated), then Recently added, Films, Series, then the six best-filled genres. OK twice plays (see the buttons below).
+- **Discover**: Seerr's trending, popular and upcoming films (through Ciné Pierro's plugin: its rows in the page's order, with « Pour tes
+  goûts », the person's three taste rows of the day, just before Trending). Badges: Available (in the library: Play plays it), Requested, a percentage
   while it downloads. Request on a title that is not in the library asks for it; a series opens a panel: All seasons, or tick seasons and
   Request.
 - **Search**: OK on the field brings up the TV's keyboard (or speak into the remote). Results from both servers in one row, 400 ms after the
@@ -114,6 +125,7 @@ picture is on the TV's video plane behind the page, so the page goes transparent
 the video wallpaper pauses.
 
 - **Bar**: any key shows title, episode, progress, time, **Pause**, **Subtitles**, **Episodes**, **Next episode**; it hides 4 s after the last key.
+  The time left is followed by when the title would end (« −1:12:00 · fin à 22 h 00 »; not in its last minute).
 - **Episodes** (a series): the series' episodes over the picture, opened on the season and the episode playing. The seasons are pills
   (Up reaches them, Left/Right changes the season), then the season's episodes as cards along one row: the episode's own picture
   (its Primary, a still; the series' Thumb when it has none), a white bar for how far it was watched, "3. Its name", then "Playing ·
@@ -131,6 +143,8 @@ the video wallpaper pauses.
   French; a choice made with the button sticks for the series (`player-subs`). Jellyfin's WebVTT, drawn by Lumen over the picture.
 - **Next episode**: a card, with the episode's own picture, from the start of the end credits when Jellyfin has an Outro segment (next episode 8 s later), else 15 s
   before the end (next at the end). Play now, Cancel or Back. After 3 episodes in a row with no key pressed it asks "Still there?".
+- **Skip intro**: while the intro plays, when Jellyfin has an Intro segment, a pill where the card goes; OK jumps to the intro's end (with the
+  bar's buttons open, OK stays theirs). Both segments come from the Intro Skipper plugin on the NAS's Jellyfin, which analyses each night.
 - **Jellyfin keeps the place**: start, progress every 10 s, pauses, jumps and stop are reported (`/Sessions/Playing…`), as a "Lumen"
   session.
 - **Fallback**: a stream that errors, or does not start within 10 s, closes the player and opens the Jellyfin app on the title, as below.

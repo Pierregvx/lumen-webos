@@ -8,6 +8,10 @@ import {isCopy} from './prepared';
 
 export interface JellyfinServer { url: string; userId: string; token: string; deviceId: string }
 
+/** The picture and the sound of what is here (a plugin's: Ciné Pierro reads the files): the resolution, Dolby Vision or HDR, the best
+ *  sound, a French track (`vf`); `partial`: only some of it is like that (a series' episodes) */
+export interface MediaQuality { res: '4K' | '1080p' | '720p' | 'SD'; range?: 'dv' | 'hdr'; audio?: 'atmos' | 'dtsx' | '7.1' | '5.1'; vf?: boolean; partial?: boolean }
+
 export interface MediaItem {
 	id: string;
 	type: 'Movie' | 'Series' | 'Episode';
@@ -45,6 +49,12 @@ export interface MediaItem {
 	primaryOf?: string;
 	/** an episode's own picture (its Primary is a still from it, not a poster) */
 	stillOf?: string;
+	/** the item whose Logo (the title's lettering) stands for this one (an episode borrows its series'), when it has one */
+	logoOf?: string;
+	/** a plugin's lettering for it, a whole address: drawn in place of Jellyfin's Logo */
+	logoUrl?: string;
+	/** a plugin's: its picture and sound (« 4K · Dolby Vision · Atmos · VF ») */
+	quality?: MediaQuality;
 }
 
 const SERVER_KEY = 'jellyfin-server';
@@ -57,7 +67,12 @@ const BASE = /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/;
 /** The server as last signed in, or null. */
 export function cachedServer (): JellyfinServer | null { return readCache<JellyfinServer>(SERVER_KEY); }
 
-export function saveServer (s: JellyfinServer | null): void { writeCache(SERVER_KEY, s); }
+export function saveServer (s: JellyfinServer | null): void { writeCache(SERVER_KEY, s); if (s) writeCache(DROPPED_KEY, null); }
+
+/** Jellyfin refused the saved sign-in (a 401: the token was ended, or the device removed in its dashboard): kept until the next sign-in, so
+ *  the home screen can say why Films & series and the Resume row went, and keep the tile that leads to Settings. */
+const DROPPED_KEY = 'jellyfin-dropped';
+export function droppedByServer (): boolean { return !!readCache<boolean>(DROPPED_KEY); }
 
 /** Signs out: the server ends the token (best effort, the server may be off), and Lumen forgets it. */
 export function signOut (): Promise<void> {
@@ -95,7 +110,7 @@ function call<T> (url: string, path: string, opts: {token?: string; device?: str
 		.then((r) => {
 			if (r.status === 401 && opts.token) {
 				const s = cachedServer();
-				if (s && s.token === opts.token) saveServer(null);
+				if (s && s.token === opts.token) { saveServer(null); writeCache(DROPPED_KEY, true); }
 			}
 			if (!r.ok) throw new Error(`Jellyfin ${r.status}`);
 			return r.status === 204 ? (undefined as unknown as T) : r.json() as Promise<T>;
@@ -143,7 +158,7 @@ interface RawItem {
 	ProviderIds?: Record<string, string>; RemoteTrailers?: {Url?: string}[]; Path?: string;
 	UserData?: {PlayedPercentage?: number; PlaybackPositionTicks?: number; LastPlayedDate?: string; Played?: boolean; UnplayedItemCount?: number};
 	ImageTags?: Record<string, string>; BackdropImageTags?: string[]; ParentBackdropItemId?: string; ParentBackdropImageTags?: string[];
-	ParentThumbItemId?: string; SeriesPrimaryImageTag?: string;
+	ParentThumbItemId?: string; SeriesPrimaryImageTag?: string; ParentLogoItemId?: string; ParentLogoImageTag?: string;
 }
 
 function youtubeId (trailers: RawItem['RemoteTrailers']): string | undefined {
@@ -183,7 +198,8 @@ function toItem (r: RawItem): MediaItem {
 		backdropOf: (r.BackdropImageTags || []).length ? r.Id : (r.ParentBackdropImageTags || []).length ? r.ParentBackdropItemId : undefined,
 		thumbOf: tags.Thumb ? r.Id : r.ParentThumbItemId,
 		primaryOf: episode && r.SeriesPrimaryImageTag ? r.SeriesId : tags.Primary ? r.Id : undefined,
-		stillOf: episode && tags.Primary ? r.Id : undefined
+		stillOf: episode && tags.Primary ? r.Id : undefined,
+		logoOf: tags.Logo ? r.Id : r.ParentLogoImageTag ? r.ParentLogoItemId : undefined
 	};
 }
 
@@ -192,7 +208,7 @@ function items (s: JellyfinServer, path: string): Promise<MediaItem[]> {
 		.then((r) => (Array.isArray(r) ? r : r.Items || []).map(toItem).filter((it) => !isCopy(it.path)));
 }
 
-const q = (s: JellyfinServer, more: string) => `userId=${s.userId}&fields=${FIELDS}&enableImageTypes=Primary,Backdrop,Thumb&imageTypeLimit=1&${more}`;
+const q = (s: JellyfinServer, more: string) => `userId=${s.userId}&fields=${FIELDS}&enableImageTypes=Primary,Backdrop,Thumb,Logo&imageTypeLimit=1&${more}`;
 
 /** Films and episodes in progress, then the next episode of each series being watched, most recently watched first, one per series.
  *  An episode goes when Jellyfin already counts it watched (it can keep a stop point after that), or once a later episode of its series was
@@ -240,6 +256,22 @@ export function byType (s: JellyfinServer, type: 'Movie' | 'Series', genre?: str
 /** Films and series in a genre, the best rated first. */
 export function byGenre (s: JellyfinServer, genre: string): Promise<MediaItem[]> {
 	return items(s, `/Items?${q(s, `includeItemTypes=Movie,Series&recursive=true&sortBy=CommunityRating&sortOrder=Descending&limit=40&genres=${encodeURIComponent(genre)}`)}`);
+}
+
+const RANGE: Record<NonNullable<MediaQuality['range']>, string> = {dv: 'Dolby Vision', hdr: 'HDR'};
+const AUDIO: Record<NonNullable<MediaQuality['audio']>, string> = {atmos: 'Atmos', dtsx: 'DTS:X', '7.1': '7.1', '5.1': '5.1'};
+/** « 4K · Dolby Vision · Atmos · VF »: the title's line; `french` is the word for a French track. A value Lumen does not know is left out. */
+export function qualityLine (q: MediaQuality | undefined, french: string): string {
+	if (!q) return '';
+	return [q.res, q.range ? RANGE[q.range] : '', q.audio ? AUDIO[q.audio] : '', q.vf ? french : ''].filter(Boolean).join(' · ');
+}
+/** « 4K » on a poster: only when all of it is */
+export const posterQuality = (q: MediaQuality | undefined): string => (q && q.res === '4K' && !q.partial ? '4K' : '');
+
+/** « Not watched yet »: the films and series here never begun (no place kept, no episode watched), the latest added first. */
+export function unwatched (s: JellyfinServer): Promise<MediaItem[]> {
+	return items(s, `/Items?${q(s, 'includeItemTypes=Movie,Series&recursive=true&isPlayed=false&sortBy=DateCreated&sortOrder=Descending&limit=120')}`)
+		.then((list) => list.filter((it) => !it.played && !it.progress && !it.resumeTicks));
 }
 
 /** Films and series watched, the most recent first (for the AI picks). */
@@ -291,8 +323,10 @@ export function nextEpisode (s: JellyfinServer, seriesId: string): Promise<Media
 }
 
 /** An image sized by the server. Empty when the item has none of that kind (the caller draws its colour and title instead). */
-/** `Still` is an episode's own picture, else its series' Thumb. */
-export function imageUrl (s: JellyfinServer, item: MediaItem, kind: 'Primary' | 'Backdrop' | 'Thumb' | 'Still', width: number): string {
+/** `Still` is an episode's own picture, else its series' Thumb. `Logo` is the title's lettering (a PNG with no background), a plugin's
+ *  whole address first. */
+export function imageUrl (s: JellyfinServer, item: MediaItem, kind: 'Primary' | 'Backdrop' | 'Thumb' | 'Still' | 'Logo', width: number): string {
+	if (kind === 'Logo') return item.logoUrl || (item.logoOf ? `${s.url}/Items/${item.logoOf}/Images/Logo?maxWidth=${width}&quality=90` : '');
 	if (kind === 'Still') return item.stillOf ? `${s.url}/Items/${item.stillOf}/Images/Primary?fillWidth=${width}&quality=80` : imageUrl(s, item, 'Thumb', width);
 	const of = kind === 'Backdrop' ? item.backdropOf : kind === 'Thumb' ? item.thumbOf || item.backdropOf : item.primaryOf;
 	if (!of) return '';

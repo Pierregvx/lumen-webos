@@ -25,8 +25,9 @@ const SETTINGS: Record<string, {category: string; values?: string[]}> = {
 	eyeComfortMode: {category: 'picture', values: ['on', 'off']}
 };
 
-/** Files under HOMEHOOK that Lumen may write or read. resume.json is the Resume row as Lumen Native draws it (hooks/useMedia.ts). */
-const FILES = ['lumen-config.json', 'recent', 'immich.json', 'backlight-schedule', 'recos-server.json', 'resume.json'] as const;
+/** Files under HOMEHOOK that Lumen may write or read. resume.json is the Resume row as Lumen Native draws it (hooks/useMedia.ts), and
+ *  livetv-row.json its Live TV row's IPTV channels (hooks/useLiveTv.ts). lumen-config.json is shared with it too (lib/backup.ts). */
+const FILES = ['lumen-config.json', 'recent', 'immich.json', 'backlight-schedule', 'recos-server.json', 'resume.json', 'livetv-row.json'] as const;
 export type HomehookFile = typeof FILES[number];
 const LOG = `${HOMEHOOK}/lumen.log`;
 const LOG_MAX_BYTES = 64 * 1024;
@@ -276,12 +277,12 @@ export function copyFontIn (appDir: string): Promise<boolean> {
 
 /** The TV-side scripts shipped in the app's tv/ folder (vite.config.ts TV_SCRIPTS) and installed under HOMEHOOK; 60-homehook goes in the
  *  Homebrew Channel's boot folder, and hosts-extra is copied only when the TV has none (it is yours to edit). */
-const TV_SCRIPTS = ['watch.sh', 'stadia.sh', 'resume.sh', 'home-setup.sh', 'privacy.sh'] as const;
+const TV_SCRIPTS = ['watch.sh', 'stadia.sh', 'resume.sh', 'home-setup.sh', 'home-switch.sh', 'privacy.sh'] as const;
 const BOOT_DIR = '/var/lib/webosbrew/init.d';
 const BOOT_HOOK = `${BOOT_DIR}/60-homehook`;
 
-/** Lumen builds the TV scripts may point Home and power-on at (tools/tv/home-setup.sh ME). */
-const LUMEN_IDS = ['com.samrenfrew.lumen', 'com.samrenfrew.lumen.dev'];
+/** Lumen builds the TV scripts may point Home and power-on at (tools/tv/home-setup.sh ME), Lumen Native among them. */
+const LUMEN_IDS = ['com.samrenfrew.lumen', 'com.samrenfrew.lumen.dev', 'com.samrenfrew.lumen.native'];
 
 /** One read of everything Settings shows about the TV scripts, as key=value lines (parsed by lib/tvsetup.ts): `scripts` (ok, old, missing
  *  or unshipped), then home-setup.sh's and privacy.sh's own `state` lines when they are installed. */

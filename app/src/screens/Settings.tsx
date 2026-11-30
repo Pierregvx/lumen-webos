@@ -47,6 +47,8 @@ interface Props {
 	/** text saved on an option's text page */
 	onText: (optionId: string, value: string) => void;
 	onClose: () => void;
+	/** opens on this option page alone, so Back from it closes Settings ({"view":"settings","page":"media"} from Lumen Native) */
+	startPage?: OptionGroup;
 }
 
 /** The option pages, in the order the top page lists them (after the grid pages). */
@@ -108,8 +110,9 @@ interface ListPage {
 	activate: (i: number) => void;
 }
 
-/** dev only: ?settings=weather or ?settings=grid:apps opens Settings on that page */
-function startStack (): Entry[] {
+/** a launch's page (startPage), else, dev only: ?settings=weather or ?settings=grid:apps opens Settings on that page */
+function startStack (startPage?: OptionGroup): Entry[] {
+	if (startPage) return [{page: {kind: 'group', id: startPage}, focus: 0}];
 	const stack: Entry[] = [{page: {kind: 'root'}, focus: 0}];
 	if (!import.meta.env.DEV) return stack;
 	const at = (/[?&]settings=([\w:-]+)/.exec(location.search) || [])[1];
@@ -125,8 +128,8 @@ function startStack (): Entry[] {
  *  List pages: the top page, one page per option group, and a choices page for each list option.
  *  Grid pages (Apps, Sources, Channels): select mode, OK adds/removes an item; re-order mode (hold OK, or the button) shows only
  *  what's on the home screen, in order: OK picks an item up, arrows move it, OK puts it down. Hold OK or press Done to leave. */
-export function Settings ({tabs, wallpaper, options, active, onToggle, onReorder, onOption, onChoose, onText, onClose}: Props) {
-	const [stack, setStack] = useState<Entry[]>(startStack);
+export function Settings ({tabs, wallpaper, options, active, onToggle, onReorder, onOption, onChoose, onText, onClose, startPage}: Props) {
+	const [stack, setStack] = useState<Entry[]>(() => startStack(startPage));
 	// keys can arrive faster than renders: changes go through the latest stack, not the one this render saw
 	const latest = useRef(stack);
 	const commit = (next: Entry[]) => { latest.current = next; setStack(next); };

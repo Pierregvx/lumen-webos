@@ -61,6 +61,8 @@ interface Props {
 	captions?: boolean;
 	/** put the focus on this row (a launch with {"view":"recent"}); a new seq asks again */
 	focusRow?: {id: string; seq: number};
+	/** bumped by the remote's Source button ({"view":"inputs"}): opens the Inputs panel, or moves to the next input when it is open */
+	openInputs?: number;
 	/** tile size on the rows (Settings > Apps in the glass bar: 7 apps need smaller tiles); the first row is `perRow` tiles wide */
 	tiles?: {size: number; height: number; gap: number};
 	perRow?: number;
@@ -150,7 +152,7 @@ const INPUTS_KEY = 'inputs';
 /** drawn: every row, whatever is added later */
 const ALL_ROWS = 1000;
 
-export function Home ({rows, topItems, inputs, active, onActivate, showPeriod, onEdit, folders, weather, weatherLine, forecast, dockHide, dockDim, resumePicture = 'normal', captions = true, focusRow, tiles, perRow = 6}: Props) {
+export function Home ({rows, topItems, inputs, active, onActivate, showPeriod, onEdit, folders, weather, weatherLine, forecast, dockHide, dockDim, resumePicture = 'normal', captions = true, focusRow, openInputs = 0, tiles, perRow = 6}: Props) {
 	const nav = useRef<Nav>({engaged: false, zone: 'rows', rowIndex: 0, columns: {}, topIndex: 0, panelIndex: 0, ctxIndex: 0, moving: null, swallowOk: false, suppressClick: false, folder: '', folderIndex: 0, ctxFrom: 'rows', ctxLevel: 'main', ctxConfirm: false, ctxAnchor: null, mode: 'key', dockHidden: false, panelFrom: 'top'});
 	// when Down was last pressed at the last input, with nowhere lower to go
 	const bottomDown = useRef(0);
@@ -199,6 +201,19 @@ export function Home ({rows, topItems, inputs, active, onActivate, showPeriod, o
 		focusWanted();
 	}, [focusRow && focusRow.seq]);
 	useEffect(() => { if (wanted.current) focusWanted(); }, [rows]);
+	// the Source button: a first press opens the Inputs panel from the top bar, each next press moves down the list (and round), as LG's own list does
+	useEffect(() => {
+		if (!openInputs) return;
+		const n = nav.current;
+		const count = latest.current.inputs.length;
+		if (n.zone === 'panel') { if (count) n.panelIndex = (n.panelIndex + 1) % count; }
+		else {
+			const top = latest.current.topItems.findIndex((t) => t.key === INPUTS_KEY);
+			if (top < 0) return;
+			n.engaged = true; n.mode = 'key'; n.topIndex = top; n.panelIndex = 0; n.panelFrom = 'top'; n.zone = 'panel'; n.dockHidden = false;
+		}
+		render();
+	}, [openInputs]);
 
 	// coming back from another app stays where it left, as the TV shows Lumen's last frame first and a reset would jump (docs/research/startup-perf.md); a launch that asks for a row still goes there
 	useEffect(() => {
