@@ -5,8 +5,10 @@ const EXEC: &str = "luna://org.webosbrew.hbchannel.service/exec";
 const HOMEHOOK: &str = "/var/lib/homehook";
 const LOG: &str = "/var/lib/homehook/lumen.log";
 const LOG_MAX_BYTES: usize = 64 * 1024;
-const SHARED_FILES: [&str; 7] = ["lumen-config.json", "recent", "immich.json", "backlight-schedule", "recos-server.json", "resume.json", "livetv-row.json"];
+const SHARED_FILES: [&str; 8] = ["lumen-config.json", "recent", "immich.json", "backlight-schedule", "recos-server.json", "resume.json", "livetv-row.json", "jellyfin.json"];
 const IMMICH_SERVER: &str = "immich.json";
+/// the web Lumen's Jellyfin sign-in (its token): copied as immich.json is, and removed here once the web Lumen signs out (jellyfin.rs)
+const JELLYFIN_SIGN_IN: &str = "jellyfin.json";
 const SHARED_LOGOS: &str = "/var/lib/homehook/logos";
 const PROGRAM_PF: &str = "com.webos.service.legacybroadcast.programPF:4";
 const PF_FIELDS: [&str; 5] = ["signalChannelId", "programName", "startTime", "endTime", "isPresent"];
@@ -219,6 +221,16 @@ fn copy_immich_server_command(into_dir: &str) -> Option<String> {
     ))
 }
 
+/// The sign-in is copied readable by Lumen alone, into its own folder; when the web Lumen signed out (the file gone or empty) the copy goes.
+fn copy_jellyfin_command(into_dir: &str) -> Option<String> {
+    if !own_tmp_folder(into_dir) {
+        return None;
+    }
+    let (from, to) = (format!("{HOMEHOOK}/{JELLYFIN_SIGN_IN}"), format!("{into_dir}/{JELLYFIN_SIGN_IN}"));
+    let part = format!("{to}.part");
+    Some(format!("[ -s {from} ] || {{ rm -f {to}; exit 0; }}; cp -f {from} {part} && chown $(stat -c %u {into_dir}) {part} && chmod 600 {part} && mv -f {part} {to}"))
+}
+
 fn copy_icons_command(icons: &[(String, String)], into_dir: &str) -> Option<String> {
     if !plain_absolute_path(into_dir) {
         return None;
@@ -422,6 +434,10 @@ pub fn copy_immich_server(into_dir: &str, then: impl FnOnce(Result<String, Strin
     run(copy_immich_server_command(into_dir), 6000, then);
 }
 
+pub fn copy_jellyfin(into_dir: &str, then: impl FnOnce(Result<String, String>) + Send + 'static) {
+    run(copy_jellyfin_command(into_dir), 6000, then);
+}
+
 pub fn copy_icons(icons: &[(String, String)], into_dir: &str, then: impl FnOnce(Result<String, String>) + Send + 'static) {
     run(copy_icons_command(icons, into_dir), 15000, then);
 }
@@ -577,6 +593,17 @@ mod tests {
         );
         for elsewhere in ["/media/developer/lumen", "/tmp/lumen-native-", "/tmp/lumen-native-1/../x", "/tmp/lumen-native-1;reboot"] {
             assert_eq!(copy_immich_server_command(elsewhere), None, "{elsewhere}");
+        }
+    }
+
+    #[test]
+    fn the_jellyfin_sign_in_is_copied_for_lumen_alone_and_goes_when_the_web_lumen_signed_out() {
+        assert_eq!(
+            copy_jellyfin_command("/tmp/lumen-native-6220").as_deref(),
+            Some("[ -s /var/lib/homehook/jellyfin.json ] || { rm -f /tmp/lumen-native-6220/jellyfin.json; exit 0; }; cp -f /var/lib/homehook/jellyfin.json /tmp/lumen-native-6220/jellyfin.json.part && chown $(stat -c %u /tmp/lumen-native-6220) /tmp/lumen-native-6220/jellyfin.json.part && chmod 600 /tmp/lumen-native-6220/jellyfin.json.part && mv -f /tmp/lumen-native-6220/jellyfin.json.part /tmp/lumen-native-6220/jellyfin.json")
+        );
+        for elsewhere in ["/media/developer/lumen", "/tmp/lumen-native-", "/tmp/lumen-native-1/../x", "/tmp/lumen-native-1;reboot"] {
+            assert_eq!(copy_jellyfin_command(elsewhere), None, "{elsewhere}");
         }
     }
 
