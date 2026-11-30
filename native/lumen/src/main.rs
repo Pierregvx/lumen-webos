@@ -26,6 +26,7 @@ mod look;
 mod picker;
 mod preview;
 mod pictures;
+mod player;
 mod root;
 mod saver;
 mod saver_mode;
@@ -137,6 +138,7 @@ pub struct App {
     touched_at: u32,
     preview: preview::Preview,
     placed_video: Option<[i32; 4]>,
+    player: Option<player::Player>,
     hold_fired: bool,
     shown_once: bool,
     hidden: bool,
@@ -950,6 +952,9 @@ impl App {
         if self.quit_at.is_some() {
             return;
         }
+        if self.player.is_some() {
+            return self.player_key(key);
+        }
         if self.saver.is_some() {
             return self.saver_key(key);
         }
@@ -1012,7 +1017,7 @@ impl App {
         }
         let can_hold = match &self.screen {
             Some(screen) => screen.can_hold(),
-            None => self.side.is_none() && self.lab.is_none() && self.panel.is_none() && self.saver.is_none() && self.guide.is_none() && self.home.can_hold(),
+            None => self.player.is_none() && self.side.is_none() && self.lab.is_none() && self.panel.is_none() && self.saver.is_none() && self.guide.is_none() && self.home.can_hold(),
         };
         if !can_hold {
             return self.key(Key::Ok);
@@ -1090,6 +1095,9 @@ impl App {
     }
 
     fn apply_view(&mut self, view: Option<&str>) {
+        if view != Some("player-probe") {
+            self.close_player();
+        }
         if view != Some("guide") && self.guide.is_some() && !self.over_live_tv {
             self.close_guide();
         }
@@ -1101,6 +1109,7 @@ impl App {
                 self.close_lab();
             }
             Some("glass-lab") => self.open_lab(),
+            Some("player-probe") if cfg!(any(feature = "dev", not(feature = "webos"))) => self.open_player_probe(),
             Some("recent") => {
                 self.screen = None;
                 self.panel = None;
@@ -1142,6 +1151,7 @@ impl App {
         match event {
             SDL_WINDOWEVENT_FOCUS_LOST if self.alone => note!("focus lost: the screensaver stays until a key"),
             SDL_WINDOWEVENT_FOCUS_LOST => {
+                self.close_player();
                 self.close_saver();
                 self.hidden = true;
                 self.home.hidden(&mut self.draw);
@@ -1177,6 +1187,9 @@ impl App {
     }
 
     fn draw_frame(&mut self, now: u32) {
+        if self.player.is_some() {
+            return self.draw_player(now);
+        }
         if self.saver.is_some() {
             return self.draw_saver(now);
         }
@@ -1233,6 +1246,9 @@ impl App {
     }
 
     fn moving(&self, now: u32) -> bool {
+        if let Some(moving) = self.player_moving(now) {
+            return moving;
+        }
         if let Some(moving) = self.saver_moving(now) {
             return moving;
         }
@@ -1266,6 +1282,7 @@ impl App {
         let mut words = line.splitn(3, ' ');
         let (verb, first, rest) = (words.next().unwrap_or(""), words.next().unwrap_or(""), words.next().unwrap_or(""));
         match verb {
+            "where" if self.player.is_some() => self.player_control("state", line, answer),
             "where" if self.side == Some(side_apps::Side::Dock) => said(&answer, json!({"screen": "dock", "home": self.home.where_now()})),
             "where" if self.saver.is_some() => said(&answer, self.saver.as_ref().map_or(Value::Null, |s| s.where_now(ticks()))),
             "where" if self.guide.is_some() => said(&answer, self.guide.as_ref().map(|g| g.where_now(&self.live)).unwrap_or_default()),
@@ -1328,11 +1345,12 @@ impl App {
                 }
                 Err(e) => said(&answer, json!({"error": e.to_string()})),
             },
+            "play" | "seek" | "audio" | "text" | "pause" | "resume" | "state" | "unload" | "media" => self.player_control(verb, line, answer),
             "quit" => {
                 self.running = false;
                 said(&answer, json!({"quit": true}));
             }
-            _ => said(&answer, json!({"error": "where, stats, get, set <name> <value>, reset, key <left|right|up|down|ok|back>..., shot, call <uri> <json>, quit"})),
+            _ => said(&answer, json!({"error": "where, stats, get, set <name> <value>, reset, key <left|right|up|down|ok|back>..., shot, call <uri> <json>, quit; player: play <url> [startMs] [seek|after|option] [hls], seek <ms|+ms|-ms>, audio <n>, text <n>, pause, resume, state, unload, media <method> [json]"})),
         }
     }
 }
@@ -1364,6 +1382,8 @@ fn save_shot(app: &mut App, args: &[String]) -> i32 {
             "dock" => app.open_dock_for_shot(),
             "lab" => app.open_lab(),
             "films-lab" => return films::lab::shot(&mut app.draw, out.as_deref()),
+            "player" => app.open_player_for_shot(false),
+            "probe" => app.open_player_for_shot(true),
             "hold" => match app.screen.as_mut() {
                 Some(screen) => screen.hold(ticks()),
                 None => app.home.hold(&app.draw, 1000),
@@ -1548,6 +1568,7 @@ fn run() -> i32 {
         touched_at: 0,
         preview: preview::Preview::new(),
         placed_video: None,
+        player: None,
         hold_fired: false,
         shown_once: false,
         hidden: false,
@@ -1605,6 +1626,7 @@ fn run() -> i32 {
                         Some(Key::Ok | Key::Back | Key::Digit(_)) if repeat => {}
                         Some(Key::Ok) => app.ok_down(),
                         Some(key) => app.key(key),
+                        None if app.player_media_key(sym, scancode) => {}
                         None => note!("key {}, scancode {}", sym, scancode),
                     }
                 }
@@ -1658,7 +1680,8 @@ fn run() -> i32 {
         app.change_wallpaper_if_due();
         app.live_tick();
         app.preview_tick(ticks());
-        let hold_wait = app.hold_wait_ms().into_iter().chain(app.guide_wait_ms()).chain(app.idle_wait_ms()).chain(app.preview.wait_ms(ticks())).chain(side_wait).min();
+        app.player_tick(ticks());
+        let hold_wait = app.hold_wait_ms().into_iter().chain(app.player_wait_ms(ticks())).chain(app.guide_wait_ms()).chain(app.idle_wait_ms()).chain(app.preview.wait_ms(ticks())).chain(side_wait).min();
         if !app.boot_written && first_frame_shown && app.began.elapsed().as_millis() >= BOOT_WINDOW_MS {
             app.write_boot_line();
         }
@@ -1714,6 +1737,7 @@ fn run() -> i32 {
     }
 
     app.close_preview_now();
+    app.close_player_now();
     note!("RSS {} kB, peak {} kB", status_kb("VmRSS"), status_kb("VmHWM"));
     unsafe {
         SDL_GL_DeleteContext(context);

@@ -226,7 +226,7 @@ pub fn close(broadcast: &str) {
 
 impl App {
     pub fn preview_tick(&mut self, now: u32) {
-        let wanted = if self.hidden || self.saver.is_some() || self.screen.is_some() || self.panel.is_some() {
+        let wanted = if self.hidden || self.player.is_some() || self.saver.is_some() || self.screen.is_some() || self.panel.is_some() {
             None
         } else if let Some(guide) = self.guide.as_ref() {
             self.settings.guide_preview.then(|| guide.preview_box(&self.live)).flatten()

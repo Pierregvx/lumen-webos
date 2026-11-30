@@ -339,6 +339,9 @@ extern "C" {
     pub fn lumen_shell_state(state: c_int) -> c_int;
     pub fn lumen_luna_open(name: *const c_char) -> *mut c_char;
     pub fn lumen_luna_send(uri: *const c_char, payload: *const c_char, subscribe: c_int, timeout_ms: c_int, call: extern "C" fn(*const c_char, *mut c_void), user: *mut c_void) -> *mut c_char;
+    pub fn lumen_luna_open_named(name: *const c_char) -> *mut c_char;
+    pub fn lumen_luna_send_via(which: c_int, uri: *const c_char, payload: *const c_char, subscribe: c_int, timeout_ms: c_int, call: extern "C" fn(*const c_char, *mut c_void), user: *mut c_void, token: *mut std::ffi::c_ulong, listener: *mut *mut c_void) -> *mut c_char;
+    pub fn lumen_luna_cancel(which: c_int, token: std::ffi::c_ulong, listener: *mut c_void);
     pub fn lumen_luna_wait();
     pub fn lumen_luna_wake();
     pub fn lumen_luna_free(text: *mut c_char);
