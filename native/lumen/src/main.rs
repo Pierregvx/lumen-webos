@@ -117,6 +117,7 @@ pub struct App {
     dock_exit_waiting: Option<home::DockExit>,
     settings: Settings,
     saved: Value,
+    shared: settings::Shared,
     known: Vec<apps::Known>,
     launch_points: Value,
     icons_asked_for: HashSet<String>,
@@ -237,6 +238,7 @@ impl App {
             if let Some(kept) = Settings::parse(&text) {
                 self.settings = kept;
                 self.saved = serde_json::from_str(&text).unwrap_or(Value::Null);
+                self.shared.read = self.saved.clone();
             }
         }
         self.home.weather = weather::kept(&self.settings.weather_city);
@@ -321,6 +323,10 @@ impl App {
                 shown.push(Shown { id: format!("folder:{}", folder.name), title: folder.name, icon_file: None, glyph: None, color: None, inside: Some(inside) });
             }
         }
+        if self.settings.home_inputs {
+            let on_the_row: Vec<String> = shown.iter().map(|s| s.id.clone()).chain(in_folder).collect();
+            shown.extend(inputs::home_tiles(&self.draw.app_dir, &on_the_row));
+        }
         self.home.reduce_motion = self.settings.reduce_motion;
         let liquid = self.settings.liquid_glass && self.side != Some(side_apps::Side::Dock);
         if self.draw.liquid != liquid {
@@ -379,11 +385,26 @@ impl App {
         (60 - now.second.min(59)) * 1000 + 50
     }
 
-    fn refresh_from_tv(&mut self) {
+    fn copy_settings(&self) {
         root::copy_shared_file(SETTINGS_FILE, store::dir(), |copied| match copied {
             Ok(_) => post(|app| app.settings_copied()),
             Err(why) => note!("settings: {}", why),
         });
+    }
+
+    fn read_inputs(&self) {
+        if self.on_its_own() || !self.settings.home_inputs {
+            return;
+        }
+        inputs::read(|read| match read {
+            Ok(_) => post(|app| app.show_apps()),
+            Err(why) => note!("inputs: {}", why),
+        });
+    }
+
+    fn refresh_from_tv(&mut self) {
+        self.copy_settings();
+        self.read_inputs();
         bus::call(LAUNCH_POINTS, json!({}), 8000, |reply| match reply {
             Ok(points) => post(move |app| app.launch_points_arrived(points)),
             Err(why) => note!("apps: {}", why),
@@ -454,7 +475,15 @@ impl App {
         self.mark("settings");
         let Some(text) = store::read(SETTINGS_FILE) else { return note!("settings: the copy could not be read") };
         let Some(copied) = Settings::parse(&text) else { return note!("settings: the copy could not be read") };
+        if self.shared.writing {
+            return note!("settings: a change is being written, which reads the copy again");
+        }
         self.saved = serde_json::from_str(&text).unwrap_or(Value::Null);
+        self.shared.read = self.saved.clone();
+        self.settings_arrived(copied);
+    }
+
+    fn settings_arrived(&mut self, copied: Settings) {
         if copied == self.settings {
             return;
         }
@@ -479,14 +508,45 @@ impl App {
         let Some(parsed) = Settings::parse(&text) else { return };
         self.saved = whole;
         self.settings = parsed;
+        self.write_settings();
+        self.show_apps();
+        self.show_live();
+    }
+
+    /// The web app writes `lumen-config.json` too: read the TV's copy again, and write it back with only this app's
+    /// changes put in (`settings::merged`). One write at a time; changes made meanwhile go in the next.
+    fn write_settings(&mut self) {
+        if self.shared.writing {
+            return;
+        }
+        self.shared.writing = true;
+        root::copy_shared_file(SETTINGS_FILE, store::dir(), |copied| post(move |app| app.write_settings_over(copied.is_ok())));
+    }
+
+    fn write_settings_over(&mut self, copied: bool) {
+        let latest = if copied { store::read(SETTINGS_FILE).and_then(|text| serde_json::from_str::<Value>(&text).ok()) } else { None };
+        let whole = settings::merged(&self.shared.read, &self.saved, latest.as_ref());
+        let text = serde_json::to_string_pretty(&whole).unwrap_or_default();
         store::write(SETTINGS_FILE, text.as_bytes());
+        let web_changed = whole != self.saved;
+        self.shared.read = whole.clone();
+        self.saved = whole;
+        if let Some(parsed) = Settings::parse(&text).filter(|_| web_changed) {
+            note!("settings: kept the web app's changes");
+            self.settings_arrived(parsed);
+            self.show_live();
+        }
         root::write_shared_file(SETTINGS_FILE, &text, |written| {
             if let Err(why) = written {
                 note!("settings: not saved: {}", why);
             }
+            post(|app| {
+                app.shared.writing = false;
+                if app.saved != app.shared.read {
+                    app.write_settings();
+                }
+            });
         });
-        self.show_apps();
-        self.show_live();
     }
 
     fn act(&mut self, action: Action) {
@@ -494,7 +554,10 @@ impl App {
             Action::Open(id) if id == apps::SETTINGS_TILE => self.open_settings(),
             Action::Open(id) if id == films::TILE => films::open(),
             Action::Open(id) if id == apps::INPUTS_TILE => self.open_panel(control_center::Kind::Inputs(self.settings.source_ids.clone())),
-            Action::Open(id) => self.open(id),
+            Action::Open(id) => match inputs::app_of_tile(&id) {
+                Some(input) => self.open(input.to_string()),
+                None => self.open(id),
+            },
             Action::Guide if iptv_row::guide_on_web(self.live.channels.len()) => self.open_web_guide(),
             Action::Guide => self.open_guide(self.settings.guide_full),
             Action::Channel(id) if iptv_row::is_iptv(&id) => self.watch_iptv(id),
@@ -1048,7 +1111,9 @@ impl App {
                 self.redraw = true;
                 self.read_open_apps();
                 self.read_resume();
-        self.read_iptv_row();
+                self.read_iptv_row();
+                self.copy_settings();
+                self.read_inputs();
                 note!("shown");
             }
             _ => self.redraw = true,
@@ -1426,6 +1491,7 @@ fn run() -> i32 {
         dock_exit_waiting: None,
         settings: Settings::defaults(),
         saved: Value::Null,
+        shared: settings::Shared::default(),
         known: Vec::new(),
         launch_points: Value::Null,
         icons_asked_for: HashSet::new(),

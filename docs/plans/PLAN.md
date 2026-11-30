@@ -82,6 +82,16 @@ server made from the contract's examples, built in from the draft folder; not on
       `fixtures/livetv-row.json`). Check on the TV: the row is there once the web Lumen has run once; the logos come; now and next move on
       when a programme ends (the file's next takes over, until the web writes it again); OK plays the channel in the web Lumen and Back
       comes back to the native home; the Guide tile opens the web Guide.
+- [ ] Lumen Native: plugged-in inputs on the home row, and settings shared with the web Lumen (2026-11-29, branch `native/home-parity`)
+      **(verify)**: with `homeInputs` on (the web's Settings > Home Screen > Plugged-in inputs, the default), each input that
+      `getAllInputStatus` says has something plugged in (`connected`, Live TV counts when the TV has a tuner) gets a tile at the end of the
+      apps, as in the web Lumen, with its LG icon and name; one already on the row as an app is not shown twice; OK switches to it; it
+      cannot be moved or removed (`native/lumen/src/inputs.rs`). The inputs are read on a start and each time Lumen Native comes to the
+      front. Settings: both apps write the whole `/var/lib/homehook/lumen-config.json`. Lumen Native now copies it each time it comes to the
+      front, and before each write copies it again and puts in only the keys it changed since it last read it (`settings::merged`), one
+      write at a time. Seen on the NAS only (`cargo test`, a host shot with the fake inputs). Check on the TV: the tiles match what is
+      plugged in, and a box switched on and plugged in shows after Home; OK switches; change something in the web's Settings, then
+      reorder a tile in Lumen Native: both changes are in the file. The web side (merge before its own write) is lot W.
 - [ ] Down on the last home row no longer hides the dock (2026-11-29, branch `web/no-dock-down`, not built): a Down too many left an
       empty screen and cost a key, and the slide of the whole screen lagged (the owner, confirmed by a design review). Settings > Home
       Screen > Hide the dock is now Off or After idle, Off by default; a saved Down arrow becomes Off, Both becomes After idle. Type check
