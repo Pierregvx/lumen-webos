@@ -95,6 +95,26 @@ Read with: `docs/plans/native-rewrite.md` (Sam's layers and budgets), `docs/film
 
 **Size: M**, 3 to 5 agent-days plus about two TV sessions with Pierre.
 
+### Spike result (2026-11-30, on the TV, nobody watching: picture and sound not judged by eye)
+
+Run with the probe (`{"view":"player-probe"}`, `tools/tv/nctl.mjs`) on the second bus handle `com.webos.media.client.lumen`:
+- a. **Yes.** 4K MKV (DV profile 7): first time 1.5 s, 3840x2160 full screen, owned by Lumen Native, unmuted. 1080p MP4: 1.0 s.
+- b. **Yes.** Start at 10:00 by `seek`, `after` and `option`; `option` (`transmission.playTime.start`) starts there with no jump: keep it.
+- c. **Yes.** 10 jumps on the 4K file: 0.24 to 0.35 s each.
+- d. **Yes.** Pause holds; Back and switching app unload; even `kill -9` is cleaned up by the TV, so no sweep script is needed.
+- e. **Yes on the TV's side.** `selectTrack audio` switches (0 and 1 confirmed). The pipeline orders tracks differently from Jellyfin
+  (pipeline: en=0, fr=1; Jellyfin: fr=2, en=3): map by language, not by index. To hear: with the owner.
+- f. **Not yet.** Jellyfin's HLS loads 2 s of buffer, then stalls (no `loadCompleted`). Jellyfin 12 wants `ApiKey`, not `api_key`.
+  Not blocking: direct play covers the library, as in the web player.
+- g. Time: the smoothed position stays within about 100 ms of the reported one. Drawn subtitles come with P2.
+- h. **No.** PGS: the pipeline lists no subtitle track; use the server fallback (a text subtitle).
+- i. **Open.** DV profile 7 and 8 both report HDR10 (`videoInfo` and `videooutput`). Compare with the web player on the same file;
+  if the web gets DV, a load option is missing.
+- j. **Yes.** RSS 25 MB (budget 30), pictures 18.6 MB (budget 40), memory level normal.
+- k. Not run: needs the remote's media keys pressed.
+Verdict: **go** for the native player (a, b, c, d, j pass; e passes on the TV's side), with HLS (f) and Dolby Vision (i) to dig into
+and PGS (h) through the server.
+
 ## 2. Architecture
 
 ```
