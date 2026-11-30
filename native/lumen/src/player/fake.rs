@@ -2,6 +2,8 @@
 //! video. `play fake:<minutes>` uses it on the TV too. It answers as spike 5 saw the real one answer.
 
 use super::media::{Command, Event, Media, TICK_MS};
+use super::episodes::{About, Episode};
+use super::next::Segments;
 use super::source::{PlayRequest, Report, Sources, Stream, Sub};
 use lumen_plugin_api::{AudioChoice, AudioTrack, Play, PlayMode, PlaySubtitle, SavedChoice, SubtitleLoad, SubtitleState, SubtitleTrack};
 use serde_json::json;
@@ -178,15 +180,17 @@ impl Sources for FakeSources {
         }
         let track = |index, label: &str, lang: &str, is_default| AudioTrack { index, label: label.into(), lang: lang.into(), is_default };
         let sub = |index, label: &str, lang: &str, is_forced| PlaySubtitle { index, label: label.into(), lang: lang.into(), is_default: false, is_forced, path: format!("/subs/{index}.vtt") };
+        // an episode of the fake series (`ep…`) is 52 minutes long
+        let episode = ask.web_id().starts_with("ep");
         let play = Play {
             play_id: "fake-play".into(),
             mode: PlayMode::Direct,
-            url: "fake:118".into(),
+            url: if episode { format!("fake:{EPISODE_MINUTES}") } else { "fake:118".into() },
             item_id: ask.web_id().to_string(),
             media_source_id: "fake-source".into(),
             play_session_id: String::new(),
             start: ask.from_ms().map_or(0.0, |ms| ms as f64 / 1000.0),
-            runtime: 118.0 * 60.0,
+            runtime: if episode { EPISODE_MINUTES as f64 * 60.0 } else { 118.0 * 60.0 },
             audio_index: None,
             audio: vec![track(1, "English · Dolby Atmos", "eng", true), track(2, "Français · E-AC3 5.1", "fre", false)],
             subs: vec![sub(3, "English", "eng", false), sub(4, "Français (forcés)", "fre", true), sub(5, "Français", "fre", false)],
@@ -224,6 +228,42 @@ impl Sources for FakeSources {
     fn flush(&self) {
         self.hear("flush".into());
     }
+
+    fn about(&self, stream: &Stream) -> Result<About, String> {
+        self.hear(format!("about {}", stream.item_id));
+        if stream.item_id.starts_with("ep") {
+            Ok(fake_series())
+        } else {
+            Ok(About::default())
+        }
+    }
+}
+
+/// the fake series' episodes are this long
+pub const EPISODE_MINUTES: u64 = 52;
+
+/// « Severance »: season 1 of nine episodes (the first two watched, the third half way), season 2 of four; ids `ep<season><n>`. Its
+/// intro runs from 1:00 to 2:30, its credits start at 50:30. The stills are the films fixtures' pictures (the shots).
+pub fn fake_series() -> About {
+    let dir = std::env::var("LUMEN_FIXTURES").unwrap_or_else(|_| "fixtures".into());
+    let names = ["Good News About Hell", "Half Loop", "In Perpetuity", "The You You Are", "The Grim Barbarity of Optics and Design", "Hide and Seek", "Defiant Jazz", "What's for Dinner?", "The We We Are"];
+    let ep = |season: u32, n: u32| {
+        let name = if season == 1 { names[(n - 1) as usize].to_string() } else { format!("Chapter {n}") };
+        Episode {
+            id: format!("ep{season}{n}"),
+            season,
+            number: Some(n),
+            label: format!("S{season} E{n} · {name}"),
+            name,
+            minutes: Some(EPISODE_MINUTES as u32 - n % 3),
+            played: season == 1 && n < 3,
+            progress: (season == 1 && n == 3).then_some(0.45),
+            still: Some(if n % 3 == 0 { format!("{dir}/films/backdrop.jpg") } else { format!("{dir}/films/poster-{}.jpg", ["a", "b", "c", "d", "e", "f", "g", "h"][(n as usize + season as usize) % 8]) }),
+        }
+    };
+    let mut episodes: Vec<Episode> = (1..=9).map(|n| ep(1, n)).collect();
+    episodes.extend((1..=4).map(|n| ep(2, n)));
+    About { series: "Severance".into(), episodes, segments: Segments { intro: Some((60.0, 150.0)), outro_start: Some(EPISODE_MINUTES as f64 * 60.0 - 90.0) } }
 }
 
 #[cfg(test)]

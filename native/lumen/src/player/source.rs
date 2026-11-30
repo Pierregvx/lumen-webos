@@ -3,6 +3,8 @@
 //! `ChoiceStore`); when no plugin gives one, or the plugin fails to open a title, Lumen's own Jellyfin core (`src/jellyfin.rs`, lot F2, which
 //! implements the same `PlaySource`) plays it. A play's reports and subtitles go back to whoever opened it. docs/plans/native-films.md, P1/P2.
 
+use super::episodes::{self, About, Episode};
+use super::next;
 use crate::plugins::{self, Outcome};
 use lumen_plugin_api::{AudioChoice, Context, Play, PlayAsk, PlaySource, SavedChoice, SubtitleLoad, SubtitleState, SubtitleTrack};
 use std::sync::{mpsc, Arc};
@@ -152,6 +154,9 @@ pub trait Sources: Send + Sync {
     fn keep_audio(&self, title_id: &str, choice: Option<AudioChoice>);
     fn keep_offset(&self, file_id: &str, seconds: f64);
     fn flush(&self);
+    /// what is around the title playing: its series' episodes and its segments (lot P3); read from Jellyfin, since the plugin API gives
+    /// neither yet. Empty when Jellyfin has nothing or Lumen is not signed in to it.
+    fn about(&self, stream: &Stream) -> Result<About, String>;
 }
 
 /// The plugin side of the player's calls. `None`: no active plugin gives that hook. `Some(Err)`: it refused or failed.
@@ -347,6 +352,34 @@ impl Sources for Lumen {
 
     fn flush(&self) {
         self.plugin.keep(Keep::Flush);
+    }
+
+    fn about(&self, stream: &Stream) -> Result<About, String> {
+        use crate::jellyfin::{self, Picture};
+        let cx = &self.core_cx;
+        let segments = jellyfin::media_segments(cx, &stream.item_id).map(|v| next::segments_of(&v)).unwrap_or_default();
+        let item = jellyfin::item(cx, &stream.item_id).map_err(|e| e.message)?;
+        let Some(series_id) = item.as_ref().and_then(|it| it.series_id.clone()).filter(|_| item.as_ref().is_some_and(|it| it.kind == lumen_plugin_api::ItemKind::Episode)) else {
+            return Ok(About { segments, ..About::default() });
+        };
+        let signed = crate::jellyfin::sign_in();
+        let seasons = jellyfin::episodes(cx, &series_id).map_err(|e| e.message)?;
+        let episodes = seasons
+            .into_iter()
+            .flat_map(|s| s.episodes)
+            .map(|e| Episode {
+                still: signed.as_ref().and_then(|j| jellyfin::picture_url(j, &e, Picture::Still, episodes::CARD_W as u32, episodes::STILL_H as u32)),
+                season: e.season.unwrap_or(0),
+                number: e.episode,
+                name: e.name.clone().unwrap_or_else(|| e.title.clone()),
+                label: e.subtitle.clone().unwrap_or_else(|| e.title.clone()),
+                minutes: e.minutes,
+                played: e.played,
+                progress: e.progress,
+                id: e.id,
+            })
+            .collect();
+        Ok(About { series: item.map(|it| it.title).unwrap_or_default(), episodes, segments })
     }
 }
 

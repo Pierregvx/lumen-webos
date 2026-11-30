@@ -1388,6 +1388,7 @@ fn save_shot(app: &mut App, args: &[String]) -> i32 {
             "films-lab" => return films::lab::shot(&mut app.draw, out.as_deref()),
             "player" => app.open_player_for_shot(false),
             "probe" => app.open_player_for_shot(true),
+            "player-episode" | "player-intro" | "player-next" | "player-still" => app.open_episode_for_shot(arg),
             "hold" => match app.screen.as_mut() {
                 Some(screen) => screen.hold(ticks()),
                 None => app.home.hold(&app.draw, 1000),

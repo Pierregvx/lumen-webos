@@ -1,5 +1,6 @@
 //! The player: one title full screen on the TV's media service, under a window cleared to alpha 0, with the bar, the subtitles and the
-//! Subtitles and Audio menus drawn over it. Lots 0, P1 and P2 in docs/plans/native-films.md.
+//! Subtitles and Audio menus drawn over it; for an episode, the series' episode list, the next-episode card and Skip intro. Lots 0, P1, P2
+//! and P3 in docs/plans/native-films.md.
 //!
 //! `App::open_player(PlayRequest)` opens a title: the plugin's player first, else Lumen's Jellyfin core (`source.rs`), on the player's own
 //! worker thread; the subtitle and audio chosen by the web's rules and the kept choices; the reports while it plays; and the web Lumen's
@@ -8,9 +9,11 @@
 
 pub mod bar;
 pub mod choices;
+pub mod episodes;
 pub mod fake;
 pub mod luna;
 pub mod media;
+pub mod next;
 pub mod report;
 pub mod source;
 pub mod subs;
@@ -86,6 +89,10 @@ enum Button {
     Pause,
     Subtitles,
     Audio,
+    /// the series' episode list (an episode of a series with more than one)
+    Episodes,
+    /// the episode after this one, now
+    Next,
 }
 
 type Done = Box<dyn FnOnce(&mut Player, u32) + Send>;
@@ -177,6 +184,22 @@ pub struct Player {
     /// the stop and the flush were sent for this title
     finished: bool,
     layout: crate::layout::Layout,
+    /// the series' episodes and the segments of the title playing (lot P3), once read
+    about: Option<episodes::About>,
+    about_asked: u32,
+    /// the episode list, while it is open
+    picker: Option<episodes::Picker>,
+    /// the next-episode card was put away (Cancel or Back): this episode plays out and the player closes
+    cancelled: bool,
+    /// the card's focused button: 0 Play now (Keep watching), 1 Cancel
+    card_button: usize,
+    /// episodes started one after another by themselves, with no key pressed
+    chain: u32,
+    /// the episode list's stills and the card's
+    images: crate::films::images::Images<crate::gfx::Tex>,
+    pictures_coming: bool,
+    /// a host shot: the stills are waited for before the frame is kept
+    shot: bool,
 }
 
 fn fake_wanted(uri: &str) -> bool {
@@ -287,6 +310,15 @@ impl Player {
             leave: None,
             finished: false,
             layout: crate::layout::Layout::new(),
+            about: None,
+            about_asked: 0,
+            picker: None,
+            cancelled: false,
+            card_button: 0,
+            chain: 0,
+            images: crate::films::images::Images::new(),
+            pictures_coming: false,
+            shot: false,
         }
     }
 
@@ -306,6 +338,11 @@ impl Player {
         self.leave = None;
         self.zone = Zone::Picture;
         self.clear_subs();
+        self.about = None;
+        self.about_asked = self.about_asked.wrapping_add(1);
+        self.picker = None;
+        self.cancelled = false;
+        self.card_button = 0;
         note!("player: open {}", request.web_id());
         let sources = self.sources.clone();
         self.worker.run(Box::new(move || {
@@ -346,6 +383,132 @@ impl Player {
         let window = self.window.clone();
         self.load(&asked, &window, now);
         self.ask_subtitle(true);
+        self.ask_about();
+    }
+
+    // ---------- the series around an episode (lot P3) ----------
+
+    /// asks for the series' episodes and the segments, read again for each title so what was watched shows
+    fn ask_about(&mut self) {
+        let Some(stream) = self.stream.clone() else { return };
+        let gen = self.about_asked;
+        let sources = self.sources.clone();
+        self.worker.run(Box::new(move || {
+            let answer = sources.about(&stream);
+            Some(Box::new(move |p: &mut Player, _now| {
+                if gen != p.about_asked {
+                    return;
+                }
+                match answer {
+                    Ok(about) => {
+                        note!("player: {} episodes, intro {:?}, credits at {:?}", about.episodes.len(), about.segments.intro, about.segments.outro_start);
+                        if let Some(e) = about.find(&p.stream.as_ref().map_or(String::new(), |s| s.item_id.clone())) {
+                            p.title = about.title_of(e);
+                        }
+                        p.about = Some(about);
+                    }
+                    Err(why) => note!("player: no episodes: {}", why),
+                }
+            }))
+        }));
+    }
+
+    fn playing_id(&self) -> &str {
+        self.stream.as_ref().map_or("", |s| s.item_id.as_str())
+    }
+
+    fn next_episode(&self) -> Option<&episodes::Episode> {
+        self.about.as_ref()?.after(self.playing_id())
+    }
+
+    /// seconds into the title, and its length (none until known)
+    fn times_s(&mut self, now: u32) -> (f64, Option<f64>) {
+        let length = self.session.duration().or_else(|| self.stream.as_ref().and_then(|s| s.runtime_ms));
+        (self.session.position(now) as f64 / 1000.0, length.filter(|l| *l > 0).map(|l| l as f64 / 1000.0))
+    }
+
+    /// when the card shows and the next episode starts
+    fn countdown(&mut self, now: u32) -> Option<(f64, f64)> {
+        let (_, length) = self.times_s(now);
+        Some(next::countdown(length?, self.about.as_ref()?.segments.outro_start))
+    }
+
+    /// the next-episode card shows: from the credits (or 15 s before the end) while there is a next episode, it was not put away, and the
+    /// episode list is not open (what is picked there wins)
+    fn card_shown(&mut self, now: u32) -> bool {
+        let running = matches!(self.session.state(), State::Playing | State::Paused) && self.jump.is_none();
+        running && self.next_episode().is_some() && !self.cancelled && self.picker.is_none() && self.countdown(now).is_some_and(|(card_at, _)| self.times_s(now).0 >= card_at)
+    }
+
+    fn still_there(&self) -> bool {
+        self.chain >= next::STILL_THERE_AFTER
+    }
+
+    /// Skip intro: while the intro plays, with nothing else open
+    fn skip_shown(&mut self, now: u32) -> bool {
+        let intro = self.about.as_ref().and_then(|a| a.segments.intro);
+        matches!(self.session.state(), State::Playing | State::Paused)
+            && self.zone == Zone::Picture
+            && self.picker.is_none()
+            && self.jump.is_none()
+            && !self.card_shown(now)
+            && next::in_intro(intro, self.times_s(now).0)
+    }
+
+    fn skip_intro(&mut self, now: u32) {
+        let Some((_, end)) = self.about.as_ref().and_then(|a| a.segments.intro) else { return };
+        note!("player: skip intro to {} s", end);
+        self.session.seek_to((end * 1000.0) as u64, now);
+        self.flush(now);
+        self.poke(now);
+    }
+
+    /// Plays another episode of the series from where it was left (`from_s` none) or from the start: the one playing is stopped first
+    /// (its stop report goes out with its own position), then the new one opens as any title does.
+    fn play_episode(&mut self, id: &str, from_s: Option<f64>, now: u32) {
+        let (Some(about), Some(stream)) = (&self.about, &self.stream) else { return };
+        let Some(e) = about.find(id) else { return };
+        let request = PlayRequest::Ask { id: e.id.clone(), from_s, title: about.title_of(e), title_id: Some(stream.title_id.clone()) };
+        let window = self.window.clone();
+        self.open(request, window, now);
+    }
+
+    /// the next episode, from its start
+    fn go_next(&mut self, now: u32) {
+        if let Some(id) = self.next_episode().map(|e| e.id.clone()) {
+            self.play_episode(&id, Some(0.0), now);
+        }
+    }
+
+    /// The next episode starts by itself (the countdown ran out, or the episode ended): not after the card was put away, nor once
+    /// « Still there? » asks. Answers whether it started.
+    fn auto_next(&mut self, now: u32) -> bool {
+        if self.next_episode().is_none() || self.cancelled || self.still_there() {
+            return false;
+        }
+        self.chain += 1;
+        note!("player: the next episode starts by itself ({} in a row)", self.chain);
+        self.go_next(now);
+        true
+    }
+
+    fn card_press(&mut self, now: u32) {
+        if self.card_button == 0 {
+            self.chain = 0;
+            self.go_next(now);
+        } else {
+            self.cancelled = true;
+        }
+    }
+
+    fn pick_episode(&mut self, id: &str, now: u32) {
+        self.picker = None;
+        self.zone = Zone::Picture;
+        if id == self.playing_id() {
+            return;
+        }
+        self.chain = 0;
+        self.play_episode(id, None, now);
     }
 
     /// what the web Lumen is given to play the title there: where it is now, else where it was to start
@@ -577,6 +740,15 @@ impl Player {
                 self.send_report(report, now);
             }
             if self.leave.is_none() && !self.probe {
+                if self.card_shown(now) && self.countdown(now).is_some_and(|(_, next_at)| self.times_s(now).0 >= next_at) && self.auto_next(now) {
+                    self.flush(now);
+                    return true;
+                }
+                let ended = *self.session.state() == State::Ended;
+                if ended && self.auto_next(now) {
+                    self.flush(now);
+                    return true;
+                }
                 match self.session.state() {
                     State::Ended => self.leave = Some(Leave::Done),
                     State::Failed(why) => {
@@ -596,6 +768,9 @@ impl Player {
     }
 
     fn bar_alpha(&self, now: u32) -> f32 {
+        if self.picker.is_some() {
+            return 0.0;
+        }
         let held = self.bar_pinned || self.jump.is_some() || self.zone != Zone::Picture || !matches!(self.session.state(), State::Playing);
         if held {
             return 1.0;
@@ -627,6 +802,12 @@ impl Player {
             if stream.audio.len() > 1 {
                 buttons.push(Button::Audio);
             }
+            if self.about.as_ref().is_some_and(|a| a.has_list() && a.find(&stream.item_id).is_some()) {
+                buttons.push(Button::Episodes);
+            }
+            if self.next_episode().is_some() {
+                buttons.push(Button::Next);
+            }
         }
         buttons
     }
@@ -639,6 +820,27 @@ impl Player {
 
     pub fn key(&mut self, key: Key, now: u32) -> Outcome {
         self.show_bar(now);
+        if let (Some(mut picker), Some(about)) = (self.picker, self.about.as_ref()) {
+            self.chain = 0;
+            match picker.key(about, key) {
+                episodes::Did::Nothing => self.picker = Some(picker),
+                episodes::Did::Close => self.picker = None,
+                episodes::Did::Play(id) => self.pick_episode(&id, now),
+            }
+            return Outcome::Stay;
+        }
+        if self.card_shown(now) && !matches!(self.zone, Zone::Menu(..)) {
+            // keys on the card do not count as « still there »: only its own Keep watching / Play now does
+            match key {
+                Key::Back => self.cancelled = true,
+                Key::Left => self.card_button = 0,
+                Key::Right => self.card_button = 1,
+                Key::Ok => self.card_press(now),
+                _ => {}
+            }
+            return Outcome::Stay;
+        }
+        self.chain = 0;
         match self.zone {
             Zone::Menu(kind, mut at) => {
                 let Some(stream) = &self.stream else {
@@ -668,6 +870,12 @@ impl Player {
                     Key::Right => self.zone = Zone::Buttons((at + 1).min(buttons.len() - 1)),
                     Key::Ok => match buttons[at] {
                         Button::Pause => self.toggle(now),
+                        Button::Episodes => {
+                            if let Some(about) = &self.about {
+                                self.picker = Some(episodes::Picker::open(about, self.playing_id()));
+                            }
+                        }
+                        Button::Next => self.go_next(now),
                         Button::Subtitles | Button::Audio => {
                             let kind = if buttons[at] == Button::Audio { Kind::Audio } else { Kind::Subtitles };
                             if let Some(stream) = &self.stream {
@@ -681,6 +889,7 @@ impl Player {
             }
             Zone::Picture => match key {
                 Key::Back => return Outcome::Exit,
+                Key::Ok if self.skip_shown(now) => self.skip_intro(now),
                 Key::Ok => self.toggle(now),
                 Key::Left => self.jump_by(-JUMP_MS, now),
                 Key::Right => self.jump_by(JUMP_MS, now),
@@ -708,7 +917,9 @@ impl Player {
         if self.keys.len() > KEYS_KEPT {
             self.keys.remove(0);
         }
-        match acts? {
+        let acts = acts?;
+        self.chain = 0;
+        match acts {
             "play" => {
                 self.session.play(now);
                 self.poke(now);
@@ -740,7 +951,7 @@ impl Player {
 
     pub fn moving(&self, now: u32) -> bool {
         let fading = !self.bar_pinned && (now.wrapping_sub(self.bar_until) as i32) > 0 && self.bar_alpha(now) > 0.0;
-        fading || self.opening || matches!(self.session.state(), State::Loading | State::Loaded) || self.session.buffering()
+        fading || self.pictures_coming || self.opening || matches!(self.session.state(), State::Loading | State::Loaded) || self.session.buffering()
     }
 
     pub fn wait_ms(&self, now: u32) -> Option<u32> {
@@ -804,6 +1015,8 @@ impl Player {
                 Button::Pause => t("Pause").to_string(),
                 Button::Subtitles => format!("{} · {}", t("Subtitles"), subs::sub_short(stream.and_then(|s| self.sub.and_then(|i| s.subs.get(i))))),
                 Button::Audio => format!("{} · {}", t("Audio"), subs::audio_short(stream.and_then(|s| self.audio.and_then(|i| s.audio.get(i))))),
+                Button::Episodes => t("Episodes").to_string(),
+                Button::Next => format!("{} ›", t("Next episode")),
             })
             .collect();
         let probe = self.probe.then(|| self.probe_line(now));
@@ -838,6 +1051,32 @@ impl Player {
             let rows = subs_menu::rows(kind, stream, &self.chosen());
             subs_menu::draw(d, kind, &rows, at);
         }
+        self.draw_episodes(d, now);
+    }
+
+    /// the episode list, the next-episode card or Skip intro, over the rest
+    fn draw_episodes(&mut self, d: &mut crate::draw::Draw, now: u32) {
+        use crate::films::images::Kind as PictureKind;
+        let card = self.card_shown(now);
+        let skip = self.skip_shown(now);
+        let playing = self.playing_id().to_string();
+        let next_at = self.countdown(now).map_or(0.0, |(_, n)| n);
+        let seconds = next::seconds_left(next_at, self.times_s(now).0);
+        let still_there = self.still_there();
+        let Some(about) = &self.about else { return };
+        let images = &mut self.images;
+        if let Some(picker) = &self.picker {
+            let mut still = |url: &str| images.get(url, PictureKind::Still, episodes::CARD_W, episodes::STILL_H, 1.06);
+            episodes::draw(d, &mut self.layout, about, picker, &playing, &mut still);
+        } else if card {
+            let Some(next_ep) = about.after(&playing) else { return };
+            let still = next_ep.still.as_deref().and_then(|url| images.get(url, PictureKind::Still, next::CARD_STILL_W, next::STILL_H, 1.0));
+            let title = next_ep.label.clone();
+            let view = next::Card { still_there, seconds, title: &title, still, focused: self.card_button };
+            next::draw_card(d, &view);
+        } else if skip {
+            next::draw_skip(d);
+        }
     }
 
     #[cfg_attr(not(feature = "dev"), allow(dead_code))]
@@ -854,6 +1093,15 @@ impl Player {
             info["subtitle"] = json!(self.sub.and_then(|i| stream.subs.get(i)).map(|s| s.index));
             info["cues"] = json!(self.cues.len());
             info["offset"] = json!(self.offset);
+        }
+        if let Some(about) = &self.about {
+            info["episodes"] = json!(about.episodes.len());
+            info["next"] = json!(self.next_episode().map(|e| e.id.clone()));
+            info["intro"] = json!(about.segments.intro);
+            info["credits"] = json!(about.segments.outro_start);
+            info["chain"] = json!(self.chain);
+            info["card"] = json!(self.card_shown(now));
+            info["picker"] = json!(self.picker.is_some());
         }
         info["opening"] = json!(self.opening);
         info
@@ -946,6 +1194,7 @@ impl App {
     pub fn close_player(&mut self) -> Option<String> {
         let mut player = self.player.take()?;
         let now = ticks();
+        player.images.let_go_all(&mut self.draw.gfx);
         player.finish(now);
         let id = player.unload(now);
         note!("player: closed{}", id.as_ref().map_or(String::new(), |id| format!(", {id} unloaded")));
@@ -1009,18 +1258,30 @@ impl App {
 
     pub fn draw_player(&mut self, now: u32) {
         let unix_now = if self.home.unix_now > 0 { self.home.unix_now } else { clock::unix_now() };
-        self.draw.pictures.next_frame();
-        self.draw.gfx.into_screen();
-        unsafe {
-            glClearColor(0.0, 0.0, 0.0, 0.0);
-            glClear(GL_COLOR_BUFFER_BIT);
-            glEnable(GL_BLEND);
-            glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        let began = std::time::Instant::now();
+        loop {
+            self.draw.pictures.next_frame();
+            self.draw.gfx.into_screen();
+            unsafe {
+                glClearColor(0.0, 0.0, 0.0, 0.0);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glEnable(GL_BLEND);
+                glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            }
+            if let Some(player) = self.player.as_mut() {
+                player.draw(&mut self.draw, now, unix_now);
+            }
+            self.home.toast_over(&mut self.draw, now);
+            // the stills the worker has ready go to the GPU after the frame
+            let Some(player) = self.player.as_mut() else { return };
+            let was_coming = player.pictures_coming;
+            player.pictures_coming = player.images.frame_done(&mut self.draw.gfx);
+            // a host shot waits for the stills, then draws once more with them
+            if !(player.shot && (player.pictures_coming || was_coming)) || began.elapsed() > std::time::Duration::from_secs(3) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
         }
-        if let Some(player) = self.player.as_mut() {
-            player.draw(&mut self.draw, now, unix_now);
-        }
-        self.home.toast_over(&mut self.draw, now);
     }
 
     /// `host-shot.sh <out.png> player [probe] [down right ok…]`: a fake title 37 minutes in with its English subtitles on, the bar up
@@ -1040,6 +1301,30 @@ impl App {
             player.tick(now);
         }
         player.bar_pinned = true;
+    }
+
+    /// `host-shot.sh <out.png> player-episode|player-intro|player-next|player-still [keys…]`: an episode of the fake series (FakeSources,
+    /// « Severance » S1 E3) 20 minutes in, in its intro, at its credits with the next-episode card, or there after three episodes in a row
+    /// (« Still there? »)
+    pub fn open_episode_for_shot(&mut self, scene: &str) {
+        self.ensure_player(false);
+        self.player = Some(Player::with(false, Arc::new(fake::FakeSources::default()), false));
+        let Some(player) = self.player.as_mut() else { return };
+        player.shot = true;
+        let credits = fake::EPISODE_MINUTES as f64 * 60.0 - 90.0;
+        let from_s = match scene {
+            "player-intro" => 70.0,
+            "player-next" | "player-still" => credits + 3.0,
+            _ => 1200.0,
+        };
+        if scene == "player-still" {
+            player.chain = next::STILL_THERE_AFTER;
+        }
+        player.open(PlayRequest::Ask { id: "ep13".into(), from_s: Some(from_s), title: "Severance".into(), title_id: Some("severance".into()) }, String::new(), 0);
+        for now in (0..=1500).step_by(20) {
+            player.tick(now);
+        }
+        player.bar_pinned = scene == "player-episode";
     }
 
     #[cfg(feature = "dev")]
@@ -1241,7 +1526,7 @@ mod tests {
         run(&mut p, 12_020, 12_500);
         p.finish(12_500);
         p.finish(12_600);
-        let reports: Vec<String> = sources.heard().into_iter().filter(|h| !h.starts_with("subtitle") && !h.starts_with("open")).collect();
+        let reports: Vec<String> = sources.heard().into_iter().filter(|h| !h.starts_with("subtitle") && !h.starts_with("open") && !h.starts_with("about")).collect();
         assert_eq!(reports.len(), 5, "{reports:?}");
         assert!(reports[0].starts_with("Start 60"));
         assert!(reports[1].starts_with("Progress 61") && reports[1].ends_with("false"), "{reports:?}");
@@ -1347,5 +1632,153 @@ mod tests {
         p.tick(2020 + SUB_AGAIN_MS);
         assert_eq!(p.sub_again_at, None);
         assert_eq!(p.cues.len(), 2, "the whole file came");
+    }
+
+    // ---------- lot P3: the series around an episode ----------
+
+    const CREDITS_S: f64 = fake::EPISODE_MINUTES as f64 * 60.0 - 90.0;
+
+    fn episode(from_s: f64) -> (Player, Arc<fake::FakeSources>) {
+        let sources = Arc::new(fake::FakeSources::default());
+        let mut p = Player::with(false, sources.clone(), false);
+        p.open(PlayRequest::Ask { id: "ep13".into(), from_s: Some(from_s), title: "Severance".into(), title_id: Some("severance".into()) }, String::new(), 0);
+        run(&mut p, 0, 1500);
+        (p, sources)
+    }
+
+    fn reports_and_opens(sources: &fake::FakeSources) -> Vec<String> {
+        sources.heard().into_iter().filter(|h| h.starts_with("open") || h.starts_with("Stop")).map(|h| if h.starts_with("Stop") { "Stop".to_string() } else { h }).collect()
+    }
+
+    #[test]
+    fn an_episode_gets_its_series_title_and_the_episodes_and_next_buttons_a_film_does_not() {
+        let (p, sources) = episode(1200.0);
+        assert_eq!(p.title, "Severance · S1 E3 · In Perpetuity");
+        assert_eq!(p.buttons(), [Button::Pause, Button::Subtitles, Button::Audio, Button::Episodes, Button::Next]);
+        assert!(sources.heard().contains(&"about ep13".to_string()));
+        let (film, _) = opened(Some(600.0));
+        assert_eq!(film.buttons(), [Button::Pause, Button::Subtitles, Button::Audio]);
+    }
+
+    #[test]
+    fn the_episode_list_opens_on_the_episode_playing_and_ok_plays_another_from_where_it_was_left_after_stopping_this_one() {
+        let (mut p, sources) = episode(1200.0);
+        p.key(Key::Down, 1600);
+        for _ in 0..3 {
+            p.key(Key::Right, 1610);
+        }
+        p.key(Key::Ok, 1620);
+        assert_eq!(p.picker.map(|k| (k.season, k.at)), Some((1, 2)), "on S1 E3");
+        assert_eq!(p.bar_alpha(1620), 0.0, "the bar goes while the list is open");
+        p.key(Key::Right, 1640);
+        p.key(Key::Ok, 1660);
+        assert!(p.picker.is_none());
+        assert_eq!(p.request, Some(PlayRequest::Ask { id: "ep14".into(), from_s: None, title: "Severance · S1 E4 · The You You Are".into(), title_id: Some("severance".into()) }));
+        assert_eq!(reports_and_opens(&sources), ["open ep13", "Stop", "open ep14"], "the stop goes out before the next opens");
+        run(&mut p, 1680, 3000);
+        assert_eq!(p.stream.as_ref().map(|s| s.item_id.as_str()), Some("ep14"));
+        assert_eq!(p.title, "Severance · S1 E4 · The You You Are");
+    }
+
+    #[test]
+    fn back_closes_the_list_and_picking_the_episode_playing_changes_nothing() {
+        let (mut p, sources) = episode(1200.0);
+        p.picker = p.about.as_ref().map(|a| episodes::Picker::open(a, "ep13"));
+        p.key(Key::Back, 1600);
+        assert!(p.picker.is_none());
+        assert_eq!(p.key(Key::Back, 1620), Outcome::Exit);
+        p.picker = p.about.as_ref().map(|a| episodes::Picker::open(a, "ep13"));
+        p.key(Key::Ok, 1640);
+        assert_eq!(reports_and_opens(&sources), ["open ep13"]);
+    }
+
+    #[test]
+    fn the_card_shows_at_the_credits_counts_down_and_the_next_episode_starts_by_itself_from_its_start() {
+        let (mut p, sources) = episode(CREDITS_S - 2.0);
+        assert!(!p.card_shown(1500));
+        run(&mut p, 1520, 3000);
+        assert!(p.card_shown(3000));
+        let (t, _) = p.times_s(3000);
+        assert!((6..=8).contains(&next::seconds_left(CREDITS_S + 8.0, t)), "{t}");
+        run(&mut p, 3020, 11_000);
+        assert_eq!(reports_and_opens(&sources), ["open ep13", "Stop", "open ep14"]);
+        assert_eq!(p.request.as_ref().and_then(PlayRequest::from_ms), Some(0), "from its start");
+        assert_eq!(p.chain, 1);
+        assert!(p.take_leave().is_none());
+    }
+
+    #[test]
+    fn back_puts_the_card_away_and_the_episode_plays_out_then_the_player_closes() {
+        let (mut p, sources) = episode(CREDITS_S + 1.0);
+        assert!(p.card_shown(1500));
+        assert_eq!(p.key(Key::Back, 1500), Outcome::Stay);
+        assert!(p.cancelled && !p.card_shown(1520));
+        run(&mut p, 1520, 100_000);
+        assert_eq!(p.take_leave(), Some(Leave::Done));
+        assert_eq!(reports_and_opens(&sources), ["open ep13"]);
+    }
+
+    #[test]
+    fn play_now_on_the_card_plays_the_next_and_starts_a_new_count() {
+        let (mut p, sources) = episode(CREDITS_S + 1.0);
+        p.chain = 2;
+        p.key(Key::Ok, 1500);
+        assert_eq!(p.chain, 0);
+        assert_eq!(reports_and_opens(&sources).last().map(String::as_str), Some("open ep14"));
+    }
+
+    #[test]
+    fn after_three_episodes_in_a_row_still_there_asks_and_nothing_starts_by_itself() {
+        let (mut p, sources) = episode(CREDITS_S + 1.0);
+        p.chain = next::STILL_THERE_AFTER;
+        assert!(p.card_shown(1500) && p.still_there());
+        p.key(Key::Right, 1500);
+        assert_eq!((p.card_button, p.chain), (1, next::STILL_THERE_AFTER), "keys on the card are not an answer");
+        run(&mut p, 1520, 100_000);
+        assert_eq!(p.take_leave(), Some(Leave::Done), "the episode ends and the player closes");
+        assert_eq!(reports_and_opens(&sources), ["open ep13"]);
+    }
+
+    #[test]
+    fn keep_watching_answers_still_there() {
+        let (mut p, sources) = episode(CREDITS_S + 1.0);
+        p.chain = next::STILL_THERE_AFTER;
+        p.key(Key::Ok, 1500);
+        assert_eq!(p.chain, 0);
+        assert_eq!(reports_and_opens(&sources).last().map(String::as_str), Some("open ep14"));
+    }
+
+    #[test]
+    fn any_other_key_is_someone_there() {
+        let (mut p, _) = episode(1200.0);
+        p.chain = 2;
+        p.key(Key::Down, 1600);
+        assert_eq!(p.chain, 0);
+    }
+
+    #[test]
+    fn skip_intro_shows_in_the_intro_and_ok_jumps_to_its_end() {
+        let (mut p, _) = episode(70.0);
+        assert!(p.skip_shown(1500));
+        p.key(Key::Ok, 1500);
+        assert_eq!(*p.state(), State::Playing, "OK skipped, it did not pause");
+        run(&mut p, 1520, 2500);
+        let (t, _) = p.times_s(2500);
+        assert!((150.0..152.0).contains(&t), "{t}");
+        assert!(!p.skip_shown(2500));
+        p.key(Key::Ok, 2520);
+        assert_eq!(*p.state(), State::Paused, "past the intro OK pauses");
+    }
+
+    #[test]
+    fn the_last_episode_has_no_card_and_ends_the_player() {
+        let sources = Arc::new(fake::FakeSources::default());
+        let mut p = Player::with(false, sources, false);
+        p.open(PlayRequest::Ask { id: "ep24".into(), from_s: Some(CREDITS_S + 1.0), title: "S".into(), title_id: None }, String::new(), 0);
+        run(&mut p, 0, 1500);
+        assert!(p.next_episode().is_none() && !p.card_shown(1500));
+        assert!(!p.buttons().contains(&Button::Next));
+        run(&mut p, 1520, 100_000);
+        assert_eq!(p.take_leave(), Some(Leave::Done));
     }
 }

@@ -381,6 +381,15 @@ pub fn next_episode(cx: &Context, series_id: &str) -> Result<Option<MediaItem>> 
     Ok(read_items(cx, &j, &format!("/Shows/NextUp?{}", query(&j, &format!("seriesId={series_id}&limit=1&enableResumable=true"))))?.into_iter().next())
 }
 
+/// An item's media segments (Jellyfin 10.10 and up: intro, outro…) as Jellyfin sends them, for the player's Skip intro and next card.
+pub fn media_segments(cx: &Context, item_id: &str) -> Result<Value> {
+    if !id_ok(item_id) {
+        return Err(bad_id());
+    }
+    let j = signed(cx)?;
+    get(cx, &j, &format!("/MediaSegments/{item_id}"))
+}
+
 // ---------- pictures ----------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
