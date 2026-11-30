@@ -16,6 +16,7 @@ mod guide;
 mod home;
 mod home_assistant;
 mod lab;
+mod layout;
 mod live;
 mod livetv;
 mod inputs;
@@ -1322,6 +1323,7 @@ fn save_shot(app: &mut App, args: &[String]) -> i32 {
             "saver" => app.open_saver_for_shot(),
             "dock" => app.open_dock_for_shot(),
             "lab" => app.open_lab(),
+            "films-lab" => return films::lab::shot(&mut app.draw, out.as_deref()),
             "hold" => match app.screen.as_mut() {
                 Some(screen) => screen.hold(ticks()),
                 None => app.home.hold(&app.draw, 1000),

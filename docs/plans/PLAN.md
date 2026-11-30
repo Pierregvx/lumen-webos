@@ -48,6 +48,12 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] Lumen Native: Films & series pictures and long text (2026-11-30, branch `native/images-text`, plan F3 + F4) **(verify)**:
+      nothing shows it yet on the TV (the Films screens, U1, use it); what to check there is that the build starts and Settings looks as
+      before (its text is now measured by shaping only, `lumen_text_width` in `text.c`, with no drawing). On the NAS: `cargo test`, the
+      `films-lab` host shot (`native/lumen/shots/films-lab.png`) and the Settings shots, unchanged to the pixel. The scene holds 8 posters
+      (2.3 MB), one backdrop (3.6 MB) and its text (0.9 MB) on the GPU. Still to see on the TV: the GPU upload of a 1280 × 720 backdrop
+      costs no visible frame, and the Jellyfin and TMDB size parameters give the sizes asked.
 - [ ] Switching between the web Lumen and Lumen Native (2026-11-30, branch `native/scripts-switch`) **(verify)**:
       `sh /var/lib/homehook/home-switch.sh native` then `web` (`docs/home-and-power-on.md`). Tested against fake folders only
       (`tools/tv/switch_test.sh`, `tools/tv/remote_test.py`). Check on the TV: after `native`, Home, Exit and Back open Lumen Native (the
