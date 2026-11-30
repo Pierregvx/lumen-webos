@@ -112,6 +112,8 @@ pub const SDL_GL_CONTEXT_PROFILE_ES: c_int = 0x4;
 pub const SDL_QUIT: u32 = 0x100;
 pub const SDL_WINDOWEVENT: u32 = 0x200;
 pub const SDL_KEYDOWN: u32 = 0x300;
+/// (verify) LG's keyboard through SDL text input, behind films::search::SDL_TEXT_INPUT
+pub const SDL_TEXTINPUT: u32 = 0x303;
 pub const SDL_KEYUP: u32 = 0x301;
 pub const SDL_MOUSEMOTION: u32 = 0x400;
 pub const SDL_MOUSEBUTTONDOWN: u32 = 0x401;
@@ -257,6 +259,16 @@ pub struct SDL_MouseWheelEvent {
     pub direction: u32,
 }
 
+/// (verify) the layout on webOS's SDL: its keyboard event carries one more field, this one may too
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SDL_TextInputEvent {
+    pub kind: u32,
+    pub timestamp: u32,
+    pub window_id: u32,
+    pub text: [c_char; 32],
+}
+
 #[repr(C)]
 pub union SDL_Event {
     pub kind: u32,
@@ -265,6 +277,7 @@ pub union SDL_Event {
     pub motion: SDL_MouseMotionEvent,
     pub button: SDL_MouseButtonEvent,
     pub wheel: SDL_MouseWheelEvent,
+    pub text: SDL_TextInputEvent,
     pub padding: [u64; 7],
 }
 
@@ -300,6 +313,8 @@ extern "C" {
     pub fn SDL_UpperBlit(src: *mut SDL_Surface, src_rect: *const SDL_Rect, dst: *mut SDL_Surface, dst_rect: *mut SDL_Rect) -> c_int;
     pub fn SDL_UpperBlitScaled(src: *mut SDL_Surface, src_rect: *const SDL_Rect, dst: *mut SDL_Surface, dst_rect: *mut SDL_Rect) -> c_int;
     pub fn SDL_WaitEventTimeout(event: *mut SDL_Event, timeout: c_int) -> c_int;
+    pub fn SDL_StartTextInput();
+    pub fn SDL_StopTextInput();
     pub fn SDL_free(mem: *mut c_void);
     pub fn SDL_RWFromConstMem(mem: *const c_void, size: c_int) -> *mut c_void;
 }

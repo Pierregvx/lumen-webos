@@ -348,6 +348,26 @@ pub fn item(cx: &Context, id: &str) -> Result<Option<MediaItem>> {
     Ok(read_items(cx, &j, &format!("/Items?{}", query(&j, &format!("ids={id}"))))?.into_iter().next())
 }
 
+/// Films and series whose name matches `text`, at most 20 (lib/jellyfin.ts search; the Films search when no plugin, and beside it).
+pub fn search(cx: &Context, text: &str) -> Result<Vec<MediaItem>> {
+    let j = signed(cx)?;
+    let term = url_word(text.trim());
+    read_items(cx, &j, &format!("/Items?{}", query(&j, &format!("includeItemTypes=Movie,Series&recursive=true&limit=20&searchTerm={term}"))))
+}
+
+/// a text as it may go into a query (encodeURIComponent)
+fn url_word(text: &str) -> String {
+    let mut out = String::new();
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// One season of a series, its episodes in order.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Season {
@@ -681,6 +701,16 @@ mod tests {
         let err = library(&host.context("jellyfin")).unwrap_err();
         assert_eq!(err.code.as_deref(), Some("sign-in"));
         assert!(host.requests().is_empty());
+    }
+
+    #[test]
+    fn a_search_asks_for_films_and_series_by_name_with_the_words_encoded() {
+        let host = fake();
+        let found = search(&host.context("jellyfin"), " Amélie & co ").unwrap();
+        assert_eq!(found[0].id, FILM);
+        let (path, q) = path_of(&host.requests()[0]);
+        assert_eq!(path, "/Items");
+        assert!(q.contains("includeItemTypes=Movie,Series") && q.contains("searchTerm=Am%C3%A9lie%20%26%20co") && q.contains("limit=20"), "{q}");
     }
 
     #[test]

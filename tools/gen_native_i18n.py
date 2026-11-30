@@ -38,6 +38,12 @@ NATIVE = {
 "The plugin did not answer": "Le plugin n'a pas répondu",
 "This title is not in the library": "Ce titre n'est pas dans la bibliothèque",
 "Trailer": "Bande-annonce",
+# the search (U6)
+"Space": "Espace",
+"Films and series, yours or to request": "Films et séries, à toi ou à demander",
+"Results": "Résultats",
+"Type a title": "Tape un titre",
+"Arrows and OK type · Down reaches the results": "Flèches et OK pour taper · Bas pour les résultats",
 "ends at": "fin à",
 "Jan": "janv.",
 "Feb": "févr.",

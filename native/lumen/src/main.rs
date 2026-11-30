@@ -23,6 +23,7 @@ mod livetv;
 mod inputs;
 mod iptv_row;
 mod jellyfin;
+mod keyboard;
 mod look;
 mod picker;
 mod preview;
@@ -1654,6 +1655,10 @@ fn run() -> i32 {
                         None if app.player_media_key(sym, scancode) => {}
                         None => note!("key {}, scancode {}", sym, scancode),
                     }
+                }
+                SDL_TEXTINPUT => {
+                    let text = unsafe { std::ffi::CStr::from_ptr(e.text.text.as_ptr()) }.to_string_lossy().into_owned();
+                    app.films_text(&text);
                 }
                 SDL_MOUSEMOTION => {
                     let (x, y) = unsafe { (e.motion.x, e.motion.y) };
