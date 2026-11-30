@@ -246,6 +246,26 @@ opens). `src/layout.rs`: `fit`, `wrap` (spaces only break, so French no-break sp
 letter from its accent; N lines with "…"), `Layout` (widths and wraps kept, `draw_wrapped`), `label` (⚡ 🌙 🚫 🎬 📋 ⭐ ❌ become drawn marks,
 other emoji go). Widths come from `lumen_text_width` (shaping only). Test scene: `host-shot.sh out.png films-lab`.
 
+**P1 and P2 done (2026-11-30, branch `native/films-wave2`).** `App::open_player(PlayRequest)` (`src/player/mod.rs`) is the entry
+point for I1 (not yet wired to the Films tile or the Resume row): `PlayRequest::Ask {id, from_s, title, title_id}` or a plugin's own
+`Play`. `source.rs` asks the first plugin's `PlaySource::open` (with `CAPS`), else the F2 core (`jellyfin::core()`, the same trait), on
+the player's own worker thread (one thread, so reports keep their order; answers wait in an inbox for the next tick); a play's
+subtitles and reports go back to whoever opened it. The stream loads from its place with `option` (spike b). The bar
+(`bar.rs`) shows the title, « fin à 22 h 40 » (`ends at 22:40` in English), progress, times, the jump pill, and three buttons reached
+with Down: Pause, Subtitles · EN, Audio · EN (two tracks or more). OK pauses, Left/Right add up 10 s jumps, the media keys act, Back
+leaves the buttons, then the player. `subs.rs` ports `pickSubtitle` with its cases (one addition: with no full subtitles showing, the
+forced track in the audio's language shows), finds a kept track again by language in another episode, and maps the chosen audio to the
+pipeline's own index by language (spike e). `vtt.rs` reads WebVTT (BOM, NOTE, cue settings, SRT commas, tags, entities); the cue is drawn on
+at most two lines, above the bar while it shows. `subs_menu.rs`: Timing (Left/Right, 0.25 s steps, « Plus tôt de 0,25 s »), Off, each
+track; Audio, each track. A subtitle still being extracted (`SubtitleSource` answers partial or pending) is asked again every 5 s.
+`choices.rs` keeps the subtitle and audio choice per film or series and the timing per file in `player-choices.json`, takes the
+plugin's `ChoiceStore` answer when it comes, and sends each change to it; `flush` on every way out. `report.rs`: the start (the open
+was it), progress every 10 s and right after a pause, a play or a jump, and one stop on every way out (Back, stop key, the end, Home,
+another view, quit). When nothing opens the title, the window cannot carry video, or the pipeline fails, the player closes and the web
+Lumen gets `{"play":{id,ticks}}` from where it was. Dev builds: `nctl.mjs open <id> [fromS]`. Shots: `host-shot.sh out.png player`
+(subtitles on), `player down right ok` (the menu). Not done: HLS (spike f), image subtitles through the server (h), the rating at a
+watched-to-the-end stop (P4, the stop's `true` is only logged), held-key 30 s jumps (SDL gives no repeat flag here).
+
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**
   - agent A: spike 0, then P1;

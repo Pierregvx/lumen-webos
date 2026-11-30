@@ -87,6 +87,14 @@ server made from the contract's examples, built in from the draft folder; not on
       bar drawn over it (`native/lumen/src/player/`). Steps a to k of the plan's table decide whether the player moves to Rust: picture
       and sound within 3 s, the start position, jumps, `unload` on Back, Home and quit (no pipeline left), audio and text tracks, HLS,
       Dolby Vision, memory, and the scancodes of the remote's media keys (`nctl.mjs state`, field `keys`).
+- [ ] Lumen Native's player, P1 and P2 (2026-11-30, branch `native/films-wave2`, `docs/plans/native-films.md` > P1 and P2 done)
+      **(verify)**: on a dev build, `tools/tv/nctl.mjs open <jellyfin id> [fromS]` (the Films tile and the Resume row do not open it yet,
+      lot I1). Check: the title starts at its place with picture and sound; the bar's « fin à », progress and times; OK pauses; Left/Right
+      add up and land once; Down reaches Pause, Sous-titres, Audio; English subtitles show by themselves on an English film and none on
+      a French one, in sync over 10 minutes and after jumps, and the Décalage row moves them; the Audio menu switches VO/VF (by language:
+      `nctl.mjs state`, fields `audio` and `pipeline_audio`); the choices hold the next time (and in the web player with Ciné Pierro on);
+      Jellyfin's dashboard (or Ciné Pierro) shows the play, its place every 10 s and the stop; Back, Home and the end leave no
+      pipeline; a title that cannot play here opens in the web Lumen at the same place; the remote's media keys (scancodes in `keys`).
 - [ ] Switching between the web Lumen and Lumen Native (2026-11-30, branch `native/scripts-switch`) **(verify)**:
       `sh /var/lib/homehook/home-switch.sh native` then `web` (`docs/home-and-power-on.md`). Tested against fake folders only
       (`tools/tv/switch_test.sh`, `tools/tv/remote_test.py`). Check on the TV: after `native`, Home, Exit and Back open Lumen Native (the
