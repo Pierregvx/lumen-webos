@@ -6,7 +6,7 @@ import {Media} from './screens/Media';
 import {Player} from './screens/Player';
 import {LivePlayer} from './screens/LivePlayer';
 import type {WallpaperEntry} from './components/WallpaperPicker';
-import type {OptionItem} from './components/SettingsList';
+import type {OptionGroup, OptionItem} from './components/SettingsList';
 import {Toast, type ToastMessage} from './components/Toast';
 import type {TileModel} from './components/Tile';
 import {BUILTIN, BUILTIN_APPS, withBuiltins} from './config/builtinApps';
@@ -17,7 +17,7 @@ import {launchApp, launchLgHome} from './lib/launch';
 import {isWebOS} from './lib/luna';
 import {hidePointer} from './lib/pointer';
 import {DEFAULT_CONFIG, IDLE_SECONDS, hasSavedConfig, loadConfig, saveConfig, toggleId, withWallpaper, type UserConfig} from './lib/storage';
-import {readBackup, scheduleBackup} from './lib/backup';
+import {readBackup, refreshFromBackup, scheduleBackup, setBackupHooks} from './lib/backup';
 import {onRelaunch, startParams, type LaunchParams} from './lib/launchParams';
 import {appTile, inputTile, pickInOrder} from './lib/tiles';
 import {TIMING} from './config/constants';
@@ -79,6 +79,8 @@ const INPUT_PREFIX = 'input:';
 /** how often a Quick Connect code is checked, and for how long */
 /** a {"view":"controls"} relaunch this soon after Lumen came to the front came from another app (measured: 0.6 s after) */
 const FROM_APP_MS = 1500;
+/** a {"live"} launch on a cold start: how long it waits for Live TV's channels before starting on the channel's id alone */
+const LIVE_WAIT_MS = 4000;
 const QUICK_EVERY_MS = 2000;
 const QUICK_FOR_MS = 180000;
 /** the width of a channel tile's now/next block (.chan__info in theme/live-tv.css): the row scrolls on so the focused tile always has this to its right */
@@ -114,6 +116,10 @@ const TOP_ITEMS: TileModel[] = [
 
 
 const LUMEN_IDS = ['com.samrenfrew.lumen', 'com.samrenfrew.lumen.dev'];
+/** Lumen Native, which the TV scripts may also point Home and power-on at: shown by name here, and left alone (its own Settings, or
+ *  home-switch.sh, change it), so OK here never moves Home back to this app by mistake */
+const NATIVE_ID = 'com.samrenfrew.lumen.native';
+const ON_NATIVE = "Lumen Native has this. Change it in Lumen Native's Settings.";
 /** Settings > Brightness: the start times on offer, every half hour from `from` to `to` o'clock (past 24 wraps to the next morning) */
 const halfHours = (from: number, to: number) => {
 	const out: string[] = [];
@@ -132,21 +138,23 @@ function tvOptions (tv: TvState | null, busy: string): OptionItem[] {
 	const onOff = (v: string) => v === 'on' ? 'On' : v === 'off' ? 'Off' : 'Not on this TV';
 	const rows: OptionItem[] = [];
 	const lumenHome = !!tv && LUMEN_IDS.indexOf(tv.home) >= 0;
+	const homeNative = !!tv && tv.home === NATIVE_ID;
 	const nWhy = tv ? nativeWhy(tv) : '';
 	rows.push({
 		id: OPTION.tvHome, group: 'tv', label: 'Home button opens',
-		description: pre + (nWhy && !lumenHome ? nWhy : "Which app LG's own Home routes open: the Home button, Exit, and Back out of an app. Lumen's LG Home button still opens LG Home. LG Input Hook can keep its Home mapping."),
-		value: lumenHome,
-		valueText: shown(OPTION.tvHome, lumenHome ? 'Lumen' : nWhy ? 'Not available' : 'LG Home')
+		description: pre + (homeNative ? ON_NATIVE + ' ' : '') + (nWhy && !lumenHome ? nWhy : "Which app LG's own Home routes open: the Home button, Exit, and Back out of an app. Lumen's LG Home button still opens LG Home. LG Input Hook can keep its Home mapping."),
+		value: lumenHome || homeNative,
+		valueText: shown(OPTION.tvHome, homeNative ? 'Lumen Native' : lumenHome ? 'Lumen' : nWhy ? 'Not available' : 'LG Home')
 	});
 	const pWhy = tv ? powerOnWhy(tv) : '';
 	const powerLumen = !!tv && LUMEN_IDS.indexOf(tv.powerOn) >= 0;
+	const powerNative = !!tv && tv.powerOn === NATIVE_ID;
 	const pending = powerOnPending(tv);
 	rows.push({
 		id: OPTION.tvPowerOn, group: 'tv', label: 'When the TV turns on',
-		description: pre + (pWhy && !powerLumen ? pWhy : 'Lumen: the power button and a start after a power cut open Lumen first, before Live TV is drawn. Casting, Wake-on-LAN and HDMI-CEC still go where they ask. Takes effect after the TV restarts.'),
-		value: powerLumen,
-		valueText: shown(OPTION.tvPowerOn, (powerLumen ? 'Lumen' : pWhy ? 'Not available' : 'Last input') + (pending ? ' (after a restart)' : ''))
+		description: pre + (powerNative ? ON_NATIVE + ' ' : '') + (pWhy && !powerLumen ? pWhy : 'Lumen: the power button and a start after a power cut open Lumen first, before Live TV is drawn. Casting, Wake-on-LAN and HDMI-CEC still go where they ask. Takes effect after the TV restarts.'),
+		value: powerLumen || powerNative,
+		valueText: shown(OPTION.tvPowerOn, (powerNative ? 'Lumen Native' : powerLumen ? 'Lumen' : pWhy ? 'Not available' : 'Last input') + (pending ? ' (after a restart)' : ''))
 	});
 	if (pending) rows.push({
 		id: OPTION.tvRestart, group: 'tv', label: 'Restart the TV now',
@@ -211,6 +219,7 @@ function onTvOption (id: string, tv: TvState | null, run: (id: string, job: () =
 	if (!tv) { toast(isWebOS() ? 'Still checking the TV' : 'Only on the TV'); return true; }
 	if (!scriptsReady(tv)) { toast(NEEDS_SCRIPTS.trim()); return true; }
 	if (id === OPTION.tvRestart) { run(id, () => reboot().then(() => 'Restarting the TV')); return true; }
+	if ((id === OPTION.tvHome && tv.home === NATIVE_ID) || (id === OPTION.tvPowerOn && tv.powerOn === NATIVE_ID)) { toast(ON_NATIVE); return true; }
 	if (id === OPTION.tvHome && home[id] === 'nativeOn' && nativeWhy(tv)) { toast(nativeWhy(tv), 'error'); return true; }
 	if (id === OPTION.tvPowerOn && home[id] === 'powerOnOn' && powerOnWhy(tv)) { toast(powerOnWhy(tv), 'error'); return true; }
 	// what the settings service does with a key it never had is untried, so a setting the TV lacks is never written
@@ -292,6 +301,10 @@ export function App () {
 	const playAsked = useRef({id: '', ticks: 0, seq: 0});
 	const playDone = useRef(0);
 	const [playAsks, setPlayAsks] = useState(0);
+	/** a {"live":"jf:…"} launch (Lumen Native's Live TV row), started by the effect below once the channels are there */
+	const liveAsked = useRef({id: '', seq: 0});
+	const liveDone = useRef(0);
+	const [liveAsks, setLiveAsks] = useState(0);
 	/** changes with each {"play"} launch: a title already in the player makes way for the new one */
 	const [playRun, setPlayRun] = useState(0);
 	const startPlay = useCallback((it: MediaItem) => {
@@ -366,6 +379,12 @@ export function App () {
 		const apply = (p: LaunchParams) => {
 			// {"play":{...}} is Ciné Pierro's "Sur la TV": the effect below starts it, once Jellyfin is there on a cold start
 			if (p.play) { filmsFrom.current = ''; playAsked.current = {...p.play, seq: playAsked.current.seq + 1}; setLiveOn(null); setScreen('home'); setControls(false); setPlayAsks((n) => n + 1); return; }
+			// {"live":"jf:…","from":…} is a channel of Lumen Native's Live TV row: the live player on it, and Back goes back to the app in from
+			if (p.live) { saverFrom.current = ''; filmsFrom.current = ''; settingsFrom.current = ''; liveFrom.current = p.from || ''; liveAsked.current = {id: p.live, seq: liveAsked.current.seq + 1}; setPlaying(null); setScreen('home'); setControls(false); setLiveAsks((n) => n + 1); return; }
+			if (p.view !== 'controls' && p.view !== 'recent') liveFrom.current = '';
+			if (p.view !== 'settings' && p.view !== 'controls' && p.view !== 'recent') settingsFrom.current = '';
+			// {"view":"settings","page":"media"} is Lumen Native's Settings > Films & series: that page, and Back from it goes back to the app in from
+			if (p.view === 'settings') { saverFrom.current = ''; filmsFrom.current = ''; settingsFrom.current = p.from || ''; setPlaying(null); setLiveOn(null); setSettingsAt((s) => ({page: p.page as OptionGroup | undefined, seq: s.seq + 1})); setScreen('settings'); setControls(false); }
 			if (p.view === 'recent') setFocusRow({id: ROW.dock, seq: ++seq});
 			// watch.sh opens Lumen with {"view":"ambient"} when the TV's screensaver starts (Settings > Screensaver), with the app it came up over in from
 			if (p.view === 'ambient' && configRef.current.ambientOn) { ambientOpening.current = null; saverFrom.current = p.from || ''; setScreen('ambient'); }
@@ -402,6 +421,19 @@ export function App () {
 			startPlay({...it, resumeTicks: want.ticks, startAt: want.ticks});
 		}, missing);
 	}, [playAsks, media.jellyfin, startPlay]);
+	// a {"live"} launch waiting: started once Live TV's channels are drawn (or after LIVE_WAIT_MS without them, on the id alone)
+	useEffect(() => {
+		const want = liveAsked.current;
+		if (!want.id || want.seq === liveDone.current) return undefined;
+		const start = (c: Channel) => { liveDone.current = want.seq; setLiveOn(c); };
+		if (!media.jellyfin) { liveDone.current = want.seq; showToast('Sign in to Jellyfin in Settings to watch IPTV channels', 'error'); return undefined; }
+		const found = live.channels.filter((c) => c.id === want.id)[0];
+		if (found) { start(found); return undefined; }
+		const alone: Channel = {id: want.id, signal: want.id, number: '', name: '', iptv: true};
+		if (live.channels.length > 0) { start(alone); return undefined; }
+		const timer = window.setTimeout(() => start(alone), LIVE_WAIT_MS);
+		return () => window.clearTimeout(timer);
+	}, [liveAsks, live.channels, media.jellyfin]);
 
 	// Start in remote (5-way) mode: hide the Magic Remote pointer at launch only. Hiding it again at each return (the Home button, back from
 	// an app) made it slow to come back: the remote had to move a lot, where after webOS's own hide on an arrow press a small move does.
@@ -532,6 +564,31 @@ export function App () {
 	const saverFrom = useRef('');
 	// the app that opened Films & series with {"view":"films"} (Lumen Native): Back from Films & series goes back to it, not to this home screen
 	const filmsFrom = useRef('');
+	// the app that opened the live player with {"live"} (Lumen Native's Live TV row), and Settings with {"view":"settings"}: Back goes back to it
+	const liveFrom = useRef('');
+	const settingsFrom = useRef('');
+	/** Settings opened by a launch on one page ({"page"}), else on its top page; seq remounts it */
+	const [settingsAt, setSettingsAt] = useState<{page?: OptionGroup; seq: number}>({seq: 0});
+	/** the live player closed: back to the app that opened it, unless Lumen went to the back (another app is in front already) */
+	const leaveLive = () => {
+		const from = liveFrom.current;
+		liveFrom.current = '';
+		setLiveOn(null);
+		if (from && !document.hidden) launchApp(from).catch(() => undefined);
+	};
+	// Settings left another way (the Home button): the next opening is on its top page
+	const wasSettings = useRef(false);
+	useEffect(() => {
+		if (screen === 'settings') wasSettings.current = true;
+		else if (wasSettings.current) { wasSettings.current = false; setSettingsAt((s) => s.page ? {seq: s.seq + 1} : s); }
+	}, [screen]);
+	const leaveSettings = () => {
+		const from = settingsFrom.current;
+		settingsFrom.current = '';
+		setSettingsAt((s) => ({seq: s.seq + 1}));
+		setScreen('home');
+		if (from) launchApp(from).catch(() => undefined);
+	};
 	const leaveMedia = () => {
 		const from = filmsFrom.current;
 		filmsFrom.current = '';
@@ -546,6 +603,15 @@ export function App () {
 	useEffect(() => { if (lastScreen.current !== screen) navMark(`${lastScreen.current}>${screen}`); lastScreen.current = screen; }, [screen]);
 
 	const updateConfig = (c: UserConfig) => { const next = withWallpaper(c); configRef.current = next; setConfig(next); saveConfig(next); scheduleBackup(next); };
+	// a change Lumen Native made in lumen-config.json (lib/backup.ts): shown and kept here, not written back
+	setBackupHooks(() => configRef.current, (c) => { const next = withWallpaper(c); configRef.current = next; setConfig(next); saveConfig(next); });
+	// the shared settings read again after start-up and each time Lumen comes back in front
+	useEffect(() => {
+		const look = () => { if (!document.hidden) void refreshFromBackup(); };
+		const cancel = afterFirstFrame(look, 2500);
+		document.addEventListener('visibilitychange', look);
+		return () => { cancel(); document.removeEventListener('visibilitychange', look); };
+	}, []);
 
 	// first run: put the installed apps on the home screen (the catalogue's favourites first)
 	useEffect(() => {
@@ -1365,6 +1431,7 @@ export function App () {
 	/** An aerial channel opens in LG's Live TV; an IPTV one plays in Lumen's live player. */
 	const watchChannel = useCallback((c: Channel) => {
 		if (c.iptv) {
+			liveFrom.current = '';
 			if (media.jellyfin) setLiveOn(c);
 			else showToast('Sign in to Jellyfin in Settings to watch IPTV channels', 'error');
 			return;
@@ -1695,7 +1762,7 @@ export function App () {
 				onClose={() => { setPlaying(null); window.setTimeout(() => { media.refresh(); lookForRating.current(); }, 1500); }}
 				onFallback={(it) => { setPlaying(null); const jf = media.jellyfin; if (jf) playAndOpen(jf, it, () => Promise.resolve()); }} />}
 			{liveOn && media.jellyfin && <LivePlayer server={media.jellyfin} channels={iptvChannels} groups={live.groups} category={live.category} onCategory={live.setCategory} start={liveOn} listings={live.listings} logos={live.logos} now={live.now} pending={live.pending} browse={live.browse}
-				active={!controls} onToast={showToast} onClose={() => setLiveOn(null)} />}
+				active={!controls} onToast={showToast} onClose={leaveLive} />}
 			{/* over Films & series too: a film finished from there is rated as its sheet comes back */}
 			{toRateNow && (screen === 'home' || screen === 'media') && !watching && <RatePanel title={toRateNow.title} active={!controls && !watching} onDone={(score) => {
 				if (!rate(toRateNow, score)) showToast('The TV could not keep the rating (storage full?)', 'error');
@@ -1703,7 +1770,7 @@ export function App () {
 				setToRateNow(null);
 			}} />}
 			{screen === 'media' && <Media state={media} openRequest={mediaRequest} forYou={config.aiRow} active={!controls && !watching && !toRateNow} onPlay={startPlay} onClose={() => { setMediaRequest(null); leaveMedia(); }} onToast={showToast} />}
-			{screen === 'settings' && <Settings tabs={tabs} wallpaper={wallpaper} options={options} active onToggle={onToggle} onReorder={onReorder} onOption={onOption} onChoose={onChoose} onText={onText} onClose={() => setScreen('home')} />}
+			{screen === 'settings' && <Settings tabs={tabs} wallpaper={wallpaper} options={options} active onToggle={onToggle} onReorder={onReorder} onOption={onOption} onChoose={onChoose} onText={onText} key={settingsAt.seq} startPage={settingsAt.page} onClose={leaveSettings} />}
 			{controls && <ControlCenter
 				darkMode={config.darkMode}
 				clockFormat={config.clockFormat}

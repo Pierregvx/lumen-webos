@@ -48,6 +48,15 @@ server made from the contract's examples, built in from the draft folder; not on
 
 ## Verify on the TV (built, not yet seen working)
 
+- [ ] The web side of the bridge with Lumen Native (2026-11-30, branch `web/native-bridge-2`, on `tv-1129-native-web`) **(verify)**:
+      `{"live":"jf:<id>","from":…}` opens the live player on that IPTV channel and Back goes back to `from` (not when Lumen went to the
+      back); `{"view":"settings","page":"media"}` opens Settings > Films & series alone, and Back goes back to `from`. Lumen writes the Live
+      TV row's IPTV channels to `/var/lib/homehook/livetv-row.json` (`app/src/lib/liveRowFile.ts`, format in `native/lumen/src/iptv_row.rs`)
+      when the row or what is on changes. `lumen-config.json` is read again after start-up and each time Lumen comes back in front, and
+      each write changes only the keys Lumen changed, on top of the file's copy (`app/src/lib/configMerge.ts`, Lumen Native's own keys
+      kept). Settings > Home and Power shows "Lumen Native" when the scripts point at it, and OK there leaves it alone. Tested in Node
+      (`app/test/native-bridge.test.mjs`) only. Check: OK on a native Live TV tile, Back; a tile moved in Lumen Native survives a setting
+      changed here, and the other way round; `cat /var/lib/homehook/livetv-row.json` has the row, no `api_key`.
 - [ ] The Source button opens Lumen's Inputs panel (2026-11-29, branch `claude/remote-keys`, `docs/remote.md`) **(verify)**: on the TV
       since 2026-11-29 22:00, bound with `tools/tv/remote.py apply --label source-inputs`. The installed build is the Mac's
       `tv-1128-seek-pictures`, which lacks the branch, so a stopgap script was added to it from the NAS: `assets/source-inputs.js`, loaded
