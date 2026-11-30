@@ -1,0 +1,15 @@
+{
+	"_doc": "What each remote button does, by name (tools/tv/remote.py keys). lg = LG's own, ignore = nothing, lumen, lumen:<view>, web:<view>, app:<id>, {\"exec\": ...}, {\"replace\": <button>}. Buttons left out keep what the TV has; GUIDE and LIST are watch.sh's. _lumen: the Lumen that lumen and lumen:<view> open, an app id or home (the one the TV's home-mount names, which home-switch.sh sets). web:<view> always opens the web Lumen, for the views only it has (its IPTV Guide, Ce soir ?).",
+	"_lumen": "home",
+	"HOME": "lumen",
+	"SETTINGS": "lumen:controls",
+	"SOURCE": "lumen:inputs",
+	"SOURCE_LONG": "lg",
+	"NETFLIX": "app:youtube.leanback.v4",
+	"AMAZON": "lumen:controls",
+	"LGCHANNELS": "web:guide",
+	"DISNEYPLUS": "web:tonight",
+	"IVI": "ignore", "HOTSTAR": "ignore", "RAKUTENTV": "ignore", "GLOBOPLAY": "ignore", "ZEE5": "ignore", "OKKO": "ignore",
+	"KINOPOISK": "ignore", "WATCHAPLAY": "ignore", "UNEXT": "ignore", "FPTPLAY": "ignore", "SHAHID": "ignore",
+	"HULU": "ignore", "NHKPLUS": "ignore", "TOD": "ignore"
+}
