@@ -90,6 +90,15 @@ server made from the contract's examples, built in from the draft folder; not on
       native player comes with I1); Trailer opens YouTube on the trailer; a plugin's button answers with its toast; Back closes the
       screen and the log says `films: closed, its pictures let go`. On the NAS: `cargo test`, host shots `host-shot.sh out.png films
       [keys…]` (`native/lumen/shots/films.png`, `films-series.png`).
+- [ ] Lumen Native: native Films' pages and panels (2026-11-30, branch `native/films-pages`, lots U4 + U5) **(verify)**: behind the
+      dev view `{"view":"films-native"}`, with Ciné Pierro on. Check on the TV: Cast on a title opens its people, OK on one opens their
+      page (Loading…, then their rows); a page with films and series offers All, Films and Series (Up to it, Left/Right); a genre or
+      platform tile opens its page; Back closes each page and the focus is back where it was; a plugin action answering with a page,
+      a form (Report a problem) or a list (⚡ Prepare) opens it, and its answer toasts; « Request the missing ones » on a page's titles;
+      Request on a film shows the pictures with their sources filling in after a few seconds, OK requests it and the poster says
+      Requested; Request on a series lists its missing seasons first; « + Missing seasons » on a series partly here; Rate keeps 1–10
+      and the button shows « ★ 8/10 » (Ciné Pierro's `rated`). The Form's line of text says it is not built yet (TV keyboard, U6).
+      Host shots `films-page`, `films-rate`, `films-seasons`, `films-quality`, `films-form`, `films-choice`.
 - [ ] Lumen Native's player spike (2026-11-30, branch `native/player-spike`, `docs/plans/native-films.md` section 1) **(verify)**:
       on a dev build, `{"view":"player-probe"}` or `tools/tv/nctl.mjs play <url> [startMs]` loads a title on `com.webos.media` through a
       second bus handle (`com.webos.media.client.lumen`), with the window exported, placed full screen and cleared to alpha 0, and the

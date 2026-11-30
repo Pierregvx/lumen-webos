@@ -261,11 +261,28 @@ score given, For you's reason, the chips, the overview wrapped to three lines (t
 runs out above the buttons), then Play or Resume, Request (or the request's state), Trailer (YouTube), Rate and the plugins'
 `title_actions`. The catalog's record (`title`, `chips`, `scores`) is read on the plugin's worker for the title the sheet shows, once per
 title while the screen is open. Left for later lots: Play goes through `screen::open_player`, a stub that launches the web Lumen with
-`{"play":{id,ticks}}` until the native player and I1; Request and Rate say they are not built yet (U5's panels); a plugin action's page,
-form or list says the same (U4, U5); Cast (U4). Not in the plugin API: Ciné Pierro's ready-made lines (`facts`, `qualityLine`,
+`{"play":{id,ticks}}` until the native player and I1; Request and Rate, a plugin action's page, form or list, and Cast came with U4 and U5 (below). Not in the plugin API: Ciné Pierro's ready-made lines (`facts`, `qualityLine`,
 `scoresLine`, `awardsLine`, item 2 above) have no field on `Title`, so the TV makes the lines from the fields and there is no awards line;
 adding them is an API change for the next unfreeze. Posters have square corners (the GL picture has no rounding). Host shots:
 `native/lumen/shots/films.png` (the first title of Resume, its backdrop and lines), `films-series.png` (a plugin row with badges and chips).
+
+**U4 and U5 done (2026-11-30, branch `native/films-pages`).** `src/films/pages.rs`: pages over the tabs, stacked, each keeping the
+rows' focus under it (`Pages::push`/`pop` swap the `Grid`), so Back closes the top page and the focus is where it was. A page opens from a
+tile on a row (genre, platform, person: `PageRef` through the first catalog's `page`), the sheet's Cast (the record's `cast` as person
+tiles, no load), a plugin action's `ActionResult.page` (its `LoadPage` on that plugin's worker), or `FilmsScreen::open_page(PageRef, name)`,
+the hook for Discover's tiles (U3). Loading… until the rows come; a failure closes the page with its message. A page with films and series
+both shows its name and All, Films and Series in place of the tabs (Left/Right switch, as the web keeps only the catalog titles of that
+kind); a platform's logo is drawn top left. Its `PageAction` (« Request the missing ones ») is a sheet button on the titles it `applies` to
+(a panic in `applies` says no), before Cast; « + Missing seasons » shows on a series partly here. `src/films/panels.rs`: Rate (1–10 from the
+score given or 7; every plugin's `rated`; the card and its kept record show the score), the request's seasons (« Every missing season »,
+ticks, « Request (n) »; a long list scrolls), its last step (`request_offer` on the draw thread, `request_facts` on the worker, filled in
+as they come, starting on the catalog's `pick` unless moved; « Right now »; without an offer one Request row, and a series' seasons go at
+once), a plugin's Form and Choice. `follow` handles every `ActionResult` (toast or error, page, form, choice, reload). A request taken marks
+the title Requested on every row and page and rereads the hero's record. Screen hooks are one grouped `impl FilmsScreen` block in
+screen.rs. Left: the Form's line of text needs the TV keyboard (U6; OK on it says it is not built yet, the form is sent with it empty);
+a person page has no photo or biography line (`Page` has neither: an API change for the next unfreeze); the score given is not kept on
+the TV itself (the web keeps `lib/ratings.ts`), only through the plugins' `rated` and the next record read. Host shots: `films-page`,
+`films-rate`, `films-seasons`, `films-quality`, `films-form`, `films-choice`.
 
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**
