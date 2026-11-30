@@ -5,14 +5,16 @@
 // Play first, so OK twice plays; Back from them returns to the row; Up from the buttons reaches the tabs, where Left/Right switch tab. Back
 // from the rows closes the screen.
 //
-// The sheet follows the focus once it rests for HERO_AFTER_MS, so only the picture of the title stopped on is fetched. Discover (U3) and
-// Search (U6) are empty tabs for now.
+// The sheet follows the focus once it rests for HERO_AFTER_MS, so only the picture of the title stopped on is fetched. Discover's rows
+// come from discover.rs (U3); « Ce soir ? » is tonight.rs (U7), drawn over the screen. Search (U6) is an empty tab for now.
 //
 // Until lot I1 rewires the home tile, the screen opens only from the dev view {"view":"films-native"} (and the host shot `films`).
+use super::discover::{self, Discover};
 use super::images::{Images, Kind as PictureKind};
 use super::library::{self, Card, Missing, Shelf};
 use super::rows::{self, Grid, Moved, EDGE, LABEL_PX, POSTERS_DOWN, ROWS_TOP, ROW_STEP};
 use super::sheet::{self, Button, Now};
+use super::tonight::Tonight;
 use super::{poster, WEB_LUMEN};
 use crate::draw::{Draw, Style};
 use crate::ffi::*;
@@ -175,6 +177,10 @@ pub struct FilmsScreen {
     /// the plugins and the network are used (not in a host shot)
     live: bool,
     pictures_waiting: bool,
+    /// the Discover tab's rows (U3)
+    pub(super) discover: Discover,
+    /// « Ce soir ? » over the screen (U7)
+    pub(super) tonight: Option<Tonight>,
 }
 
 impl FilmsScreen {
@@ -196,8 +202,10 @@ impl FilmsScreen {
             shade: Tex::default(),
             live,
             pictures_waiting: false,
+            discover: Discover::default(),
+            tonight: None,
         };
-        s.grid.settle(shelves_of(s.tab, &s.library));
+        s.grid.settle(shelves_of(s.tab, &s.library, &s.discover));
         s
     }
 
@@ -214,11 +222,20 @@ impl FilmsScreen {
 
     pub fn library_came(&mut self, read: Result<Vec<Shelf>, Missing>) {
         self.library = Some(read);
-        self.grid.settle(shelves_of(self.tab, &self.library));
+        self.grid.settle(shelves_of(self.tab, &self.library, &self.discover));
     }
 
     pub fn shelves(&self) -> &[Shelf] {
-        shelves_of(self.tab, &self.library)
+        shelves_of(self.tab, &self.library, &self.discover)
+    }
+
+    /// a part of Discover came: the focus stays on its row
+    pub fn discover_came(&mut self, asked: u32, part: discover::Part) {
+        let was_on = self.grid.focus(self.shelves()).map(|(r, _)| self.shelves()[r].id.clone());
+        self.discover.came(asked, part);
+        if self.tab == Tab::Discover {
+            discover::keep_focus(&mut self.grid, was_on.as_deref(), self.discover.shelves());
+        }
     }
 
     pub fn focused(&self) -> Option<&Card> {
@@ -288,6 +305,9 @@ impl FilmsScreen {
     }
 
     pub fn key(&mut self, key: Key, now: u32) -> Outcome {
+        if let Some(n) = self.tonight.as_mut() {
+            return n.key(key);
+        }
         let has_buttons = !self.buttons().is_empty();
         let has_rows = !self.shelves().is_empty();
         match (self.zone, key) {
@@ -298,6 +318,9 @@ impl FilmsScreen {
                 let next = if key == Key::Right { (at + 1).min(TABS.len() - 1) } else { at.saturating_sub(1) };
                 if TABS[next] != self.tab {
                     self.tab = TABS[next];
+                    if self.tab == Tab::Discover {
+                        self.discover.open(self.live);
+                    }
                     self.grid.reset();
                     self.set_hero(None);
                     self.moved_at = now;
@@ -315,6 +338,15 @@ impl FilmsScreen {
                     self.library = None;
                     return Outcome::Retry;
                 }
+                if self.tab == Tab::Discover {
+                    self.discover.retry(self.live);
+                }
+            }
+            (Zone::Rows, Key::Ok) if self.focused().is_some_and(|c| c.tile.is_some()) => {
+                // a tile opens its page (U4)
+                if let Some(tile) = self.focused().and_then(|c| c.tile.clone()) {
+                    discover::open_tile(&tile);
+                }
             }
             (Zone::Rows, Key::Ok) => {
                 // OK on a poster: its buttons, Play first (OK twice plays)
@@ -326,18 +358,18 @@ impl FilmsScreen {
                 }
             }
             (Zone::Rows, Key::Up) => {
-                if self.grid.up_down(shelves_of(self.tab, &self.library), false, now) == Moved::OffTop {
+                if self.grid.up_down(shelves_of(self.tab, &self.library, &self.discover), false, now) == Moved::OffTop {
                     self.button = 0;
                     self.zone = if has_buttons { Zone::Buttons } else { Zone::Tabs };
                 }
                 self.moved_at = now;
             }
             (Zone::Rows, Key::Down) => {
-                self.grid.up_down(shelves_of(self.tab, &self.library), true, now);
+                self.grid.up_down(shelves_of(self.tab, &self.library, &self.discover), true, now);
                 self.moved_at = now;
             }
             (Zone::Rows, Key::Left | Key::Right) => {
-                self.grid.left_right(shelves_of(self.tab, &self.library), key == Key::Right, now);
+                self.grid.left_right(shelves_of(self.tab, &self.library, &self.discover), key == Key::Right, now);
                 self.moved_at = now;
             }
             (_, Key::Digit(_)) => {}
@@ -446,6 +478,7 @@ impl FilmsScreen {
             (Tab::Library, Some(Err(Missing::SignIn))) => (t("Sign in to Jellyfin in Settings > Films & series").into(), false),
             (Tab::Library, Some(Err(Missing::NotAnswering))) => (t("{name} is not answering").replace("{name}", "Jellyfin"), true),
             (Tab::Library, Some(Ok(_))) => (t("Nothing found").into(), false),
+            (Tab::Discover, _) => self.discover.empty_text(),
             (other, _) => (ts("%s is not built yet", other.name()), false),
         }
     }
@@ -458,6 +491,14 @@ impl FilmsScreen {
             glClear(GL_COLOR_BUFFER_BIT);
             glEnable(GL_BLEND);
             glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        }
+        if self.tonight.is_some() {
+            let shade = self.shade(&d.gfx);
+            if let Some(n) = self.tonight.as_mut() {
+                n.draw(d, &mut self.layout, &mut self.images, shade, clock);
+            }
+            self.pictures_waiting = self.images.frame_done(&mut d.gfx);
+            return;
         }
         if let Some(url) = self.hero.as_ref().and_then(|h| h.backdrop.clone()) {
             if let Some(pic) = self.images.get(&url, PictureKind::Backdrop, DESIGN_W, DESIGN_H, 1.0) {
@@ -511,9 +552,11 @@ impl FilmsScreen {
     fn draw_rows(&mut self, d: &mut Draw, now: u32) {
         // the rows are lent out of the screen for the frame, so the pictures and the layout can be used beside them
         let library = self.library.take();
-        let shelves = shelves_of(self.tab, &library);
+        let found = std::mem::take(&mut self.discover);
+        let shelves = shelves_of(self.tab, &library, &found);
         if shelves.is_empty() {
             self.library = library;
+            self.discover = found;
             let (text, retry) = self.empty_text();
             let line = self.layout.fit(&d.fonts, &text, &EMPTY, DESIGN_W - 2.0 * EDGE);
             if let Some(words) = d.text(&line, &EMPTY) {
@@ -543,17 +586,20 @@ impl FilmsScreen {
             for k in shown.filter(|k| Some(*k) != focused_col).chain(focused_col) {
                 let x = EDGE + (k as f32 - cols) * rows::POSTER_STEP;
                 let grown = if Some(k) == focused_col { 1.0 } else { 0.0 };
-                poster::draw(d, &mut self.layout, &mut self.images, &sh.cards[k], x, top + POSTERS_DOWN, grown);
+                let draw = if sh.cards[k].tile.is_some() { discover::draw_tile } else { poster::draw };
+                draw(d, &mut self.layout, &mut self.images, &sh.cards[k], x, top + POSTERS_DOWN, grown);
             }
         }
         d.clip(None);
         self.library = library;
+        self.discover = found;
     }
 }
 
-fn shelves_of(tab: Tab, library: &Option<Result<Vec<Shelf>, Missing>>) -> &[Shelf] {
+fn shelves_of<'a>(tab: Tab, library: &'a Option<Result<Vec<Shelf>, Missing>>, discover: &'a Discover) -> &'a [Shelf] {
     match (tab, library) {
         (Tab::Library, Some(Ok(list))) => list,
+        (Tab::Discover, _) => discover.shelves(),
         _ => &[],
     }
 }
@@ -727,6 +773,16 @@ pub fn shot(d: &mut Draw, out: Option<&str>, args: &[String]) -> i32 {
     let Some(out) = out else { return 2 };
     let dir = std::env::var("LUMEN_FIXTURES").unwrap_or_else(|_| "fixtures".into());
     let mut f = FilmsScreen::fixed(library::fixture(&format!("{dir}/films")));
+    // `films discover …`: the Discover tab over fixtures/films/discover.json; `films tonight …`: « Ce soir ? » over the fixture's titles
+    match args.first().map(String::as_str) {
+        Some("discover") => {
+            f.discover = discover::fixture(&format!("{dir}/films"));
+            f.tab = Tab::Discover;
+            f.grid.settle(f.discover.shelves());
+        }
+        Some("tonight") => f.tonight = Some(super::tonight::Tonight::fixed(super::tonight::fixture_pool(&format!("{dir}/films")), 7)),
+        _ => {}
+    }
     let clock = Now { hour: 21, minute: 17, twenty_four: true };
     let mut now = 1000;
     f.tick(now);

@@ -1,6 +1,7 @@
 // The Films & series tile: it opens the web Lumen (com.samrenfrew.lumen), which keeps Films & series, the player and the subtitles, straight on
 // that screen. It has the web Lumen's own tile id (lumen:media, app/src/config/builtinApps.ts), so the two home screens share its place in
 // lumen-config.json's appIds. It shows only while the web Lumen is installed. Back from Films & series comes back here ({"from": ...}).
+pub mod discover;
 pub mod images;
 pub mod lab;
 pub mod library;
@@ -8,6 +9,7 @@ pub mod poster;
 pub mod rows;
 pub mod screen;
 pub mod sheet;
+pub mod tonight;
 
 use crate::i18n::{later, t};
 use crate::apps::{App, Icon};
