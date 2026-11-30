@@ -5,6 +5,7 @@ use crate::draw::{decoded, Decoded, Draw, Style};
 use crate::ffi::*;
 use crate::gfx::{Tex, DESIGN_H, DESIGN_W};
 use crate::home::Key;
+use crate::keyboard::{Keyboard, Pressed};
 use crate::livetv::DEFAULT_ROW_CHANNELS;
 use crate::settings_films as films;
 use crate::settings_options::{self as opts, cities_in, group_named, City, Facts, Group, Kind, Opt, GROUPS};
@@ -232,9 +233,7 @@ pub struct SettingsScreen {
     wp_shown: usize,
     wp_changed_at: u32,
     wp_index: usize,
-    typed: String,
-    caps: bool,
-    key_at: (usize, usize),
+    keyboard: Keyboard,
     live: Shared,
     started: bool,
     app_dir: String,
@@ -430,9 +429,7 @@ impl SettingsScreen {
             wp_shown: 0,
             wp_changed_at: now,
             wp_index: 0,
-            typed: String::new(),
-            caps: false,
-            key_at: (1, 0),
+            keyboard: Keyboard::new(&KEY_ROWS, KEY_ACTIONS.len()),
             live: Shared::default(),
             started: false,
             app_dir: String::new(),
@@ -794,7 +791,7 @@ impl SettingsScreen {
             Page::Grid(_) if self.zone == Zone::Content => self.grid_index,
             Page::Wallpaper if self.zone == Zone::Content => self.wp_index,
             Page::Grid(_) | Page::Wallpaper => usize::MAX,
-            Page::Text(_) => self.key_at.0 * 100 + self.key_at.1,
+            Page::Text(_) => self.keyboard.at.0 * 100 + self.keyboard.at.1,
             _ => self.focus(),
         }
     }
@@ -819,9 +816,7 @@ impl SettingsScreen {
         let Some(o) = all.iter().find(|o| o.id == id).cloned() else { return Outcome::Stay };
         match &o.kind {
             Kind::Text { value, .. } => {
-                self.typed = value.clone();
-                self.key_at = (1, 0);
-                self.caps = false;
+                self.keyboard.reset(value);
                 self.push(Page::Text(id), 0, now);
                 Outcome::Stay
             }
@@ -1191,57 +1186,35 @@ impl SettingsScreen {
     }
 
     fn key_label(&self, row: usize, col: usize) -> String {
-        if row < KEY_ROWS.len() {
-            let c = KEY_ROWS[row].chars().nth(col).unwrap_or(' ');
-            if self.caps {
-                c.to_ascii_uppercase().to_string()
-            } else {
-                c.to_string()
-            }
-        } else {
-            (if col == 0 && self.caps { "abc" } else if col == 2 { t_as("Clear (keyboard)", KEY_ACTIONS[col]) } else { t(KEY_ACTIONS[col]) }).to_string()
+        if let Some(letter) = self.keyboard.letter(row, col) {
+            return letter;
         }
+        (if col == 0 && self.keyboard.caps { "abc" } else if col == 2 { t_as("Clear (keyboard)", KEY_ACTIONS[col]) } else { t(KEY_ACTIONS[col]) }).to_string()
     }
 
     fn text_key(&mut self, id: &'static str, key: Key, now: u32) -> Outcome {
-        let (row, col) = self.key_at;
-        let width = |row: usize| if row < KEY_ROWS.len() { KEY_ROWS[row].len() } else { KEY_ACTIONS.len() };
-        let across = |col: usize, from: usize, to: usize| ((col as f32 + 0.5) * width(to) as f32 / width(from) as f32) as usize;
-        match key {
-            Key::Left if col > 0 => self.key_at.1 -= 1,
-            Key::Right if col + 1 < width(row) => self.key_at.1 += 1,
-            Key::Up if row > 0 => self.key_at = (row - 1, across(col, row, row - 1).min(width(row - 1) - 1)),
-            Key::Down if row < KEY_ROWS.len() => self.key_at = (row + 1, across(col, row, row + 1).min(width(row + 1) - 1)),
-            Key::Digit(n) => self.typed.push_str(&n.to_string()),
-            Key::Ok if row < KEY_ROWS.len() => {
-                let typed = self.key_label(row, col);
-                self.typed.push_str(&typed);
+        match self.keyboard.key(key) {
+            Pressed::Action(0) => self.keyboard.caps = !self.keyboard.caps,
+            Pressed::Action(1) => self.keyboard.delete(),
+            Pressed::Action(2) => self.keyboard.typed.clear(),
+            Pressed::Action(_) => {
+                let value = self.keyboard.typed.trim().to_string();
+                if let Some(answer) = films::typed(id, &value) {
+                    let out = self.films(answer);
+                    self.pop(now);
+                    return out;
+                }
+                if let Ok(mut live) = self.live.lock() {
+                    if id == "immich-url" {
+                        live.immich.url = value;
+                    } else {
+                        live.immich.key = value;
+                    }
+                    live.immich.test = tv::Test::Idle;
+                    live.changed = live.changed.wrapping_add(1);
+                }
+                return self.pop(now);
             }
-            Key::Ok => match col {
-                0 => self.caps = !self.caps,
-                1 => {
-                    self.typed.pop();
-                }
-                2 => self.typed.clear(),
-                _ => {
-                    let value = self.typed.trim().to_string();
-                    if let Some(answer) = films::typed(id, &value) {
-                        let out = self.films(answer);
-                        self.pop(now);
-                        return out;
-                    }
-                    if let Ok(mut live) = self.live.lock() {
-                        if id == "immich-url" {
-                            live.immich.url = value;
-                        } else {
-                            live.immich.key = value;
-                        }
-                        live.immich.test = tv::Test::Idle;
-                        live.changed = live.changed.wrapping_add(1);
-                    }
-                    return self.pop(now);
-                }
-            },
             _ => {}
         }
         Outcome::Stay
@@ -1276,7 +1249,7 @@ impl SettingsScreen {
                 let label = self.wp_list(self.wp_cat).get(self.wp_index).map(|e| e.title.clone()).unwrap_or_default();
                 json!([{"part": "wp__item--focused", "label": label, "index": self.wp_index}])
             }
-            Page::Text(_) => json!([{"part": "key--focused", "label": self.key_label(self.key_at.0, self.key_at.1), "row": self.key_at.0, "index": self.key_at.1, "typed": self.typed.len()}]),
+            Page::Text(_) => json!([{"part": "key--focused", "label": self.key_label(self.keyboard.at.0, self.keyboard.at.1), "row": self.keyboard.at.0, "index": self.keyboard.at.1, "typed": self.keyboard.typed.len()}]),
             _ => {
                 let focus = self.focus();
                 let label = self.list_page().and_then(|l| l.rows.get(focus).map(|r| r.label.clone())).unwrap_or_default();
@@ -1490,15 +1463,15 @@ impl SettingsScreen {
         let plate = Self::row_plate(d, true);
         Self::plate(d, plate, x, y, ROW_W, ROW_H, 1.0, alpha);
         let base = baseline(y, ROW_H, 32.0);
-        let shown_text = if self.typed.is_empty() { placeholder.to_string() } else { self.typed.clone() };
+        let shown_text = if self.keyboard.typed.is_empty() { placeholder.to_string() } else { self.keyboard.typed.clone() };
         let room = ROW_W - 2.0 * ROW_PAD - 8.0;
         let mut shown = shown_text.clone();
         while !shown.is_empty() && self.measure(d, &shown, &ROW_FOCUS) > room {
             shown.remove(0);
         }
-        let w = self.write(d, &shown, &ROW_FOCUS, x + ROW_PAD, base, alpha * if self.typed.is_empty() { 0.4 } else { 1.0 });
-        if !self.typed.is_empty() || shown.is_empty() {
-            let caret_x = x + ROW_PAD + if self.typed.is_empty() { 0.0 } else { w } + 3.0;
+        let w = self.write(d, &shown, &ROW_FOCUS, x + ROW_PAD, base, alpha * if self.keyboard.typed.is_empty() { 0.4 } else { 1.0 });
+        if !self.keyboard.typed.is_empty() || shown.is_empty() {
+            let caret_x = x + ROW_PAD + if self.keyboard.typed.is_empty() { 0.0 } else { w } + 3.0;
             let caret = Self::shape(d, "set:caret", 3.0, 38.0, 1.5, 0.0, ShapeLook { fill: [0.067, 0.067, 0.067, 1.0], rim: 0.0, shadow: None });
             d.picture(caret, caret_x, y + (ROW_H - 38.0) / 2.0, 3.0, 38.0, alpha);
         }
@@ -1516,9 +1489,9 @@ impl SettingsScreen {
         for c in 0..KEY_ACTIONS.len() {
             keys.push((KEY_ROWS.len(), c, left + c as f32 * (wide + KEY_GAP), top + KEY_ROWS.len() as f32 * (KEY_H + KEY_GAP), wide));
         }
-        keys.sort_by_key(|k| (k.0, k.1) == self.key_at);
+        keys.sort_by_key(|k| (k.0, k.1) == self.keyboard.at);
         for (r, c, kx, ky, kw) in keys {
-            let focused = (r, c) == self.key_at;
+            let focused = (r, c) == self.keyboard.at;
             let lift = self.lift_of(r * 100 + c, now);
             let scale = 1.0 + (LIFT_PILL - 1.0) * lift;
             let plate = if focused {

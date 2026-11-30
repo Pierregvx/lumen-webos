@@ -8,6 +8,7 @@ pub mod library;
 pub mod poster;
 pub mod rows;
 pub mod screen;
+pub mod search;
 pub mod sheet;
 pub mod tonight;
 

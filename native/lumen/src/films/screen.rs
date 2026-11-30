@@ -6,13 +6,15 @@
 // from the rows closes the screen.
 //
 // The sheet follows the focus once it rests for HERO_AFTER_MS, so only the picture of the title stopped on is fetched. Discover's rows
-// come from discover.rs (U3); « Ce soir ? » is tonight.rs (U7), drawn over the screen. Search (U6) is an empty tab for now.
+// come from discover.rs (U3); « Ce soir ? » is tonight.rs (U7), drawn over the screen. Search (U6) is search.rs, with its keyboard as a
+// zone of its own between the tabs and the results.
 //
 // Until lot I1 rewires the home tile, the screen opens only from the dev view {"view":"films-native"} (and the host shot `films`).
 use super::discover::{self, Discover};
 use super::images::{Images, Kind as PictureKind};
 use super::library::{self, Card, Missing, Shelf};
 use super::rows::{self, Grid, Moved, EDGE, LABEL_PX, POSTERS_DOWN, ROWS_TOP, ROW_STEP};
+use super::search::{self, Leave, Search};
 use super::sheet::{self, Button, Now};
 use super::tonight::Tonight;
 use super::{poster, WEB_LUMEN};
@@ -69,6 +71,8 @@ pub enum Zone {
     Tabs,
     Buttons,
     Rows,
+    /// the Search tab's keyboard
+    Keyboard,
 }
 
 /// What a button asks the app to do
@@ -181,6 +185,7 @@ pub struct FilmsScreen {
     pub(super) discover: Discover,
     /// « Ce soir ? » over the screen (U7)
     pub(super) tonight: Option<Tonight>,
+    search: Search,
 }
 
 impl FilmsScreen {
@@ -204,8 +209,9 @@ impl FilmsScreen {
             pictures_waiting: false,
             discover: Discover::default(),
             tonight: None,
+            search: Search::default(),
         };
-        s.grid.settle(shelves_of(s.tab, &s.library, &s.discover));
+        s.grid.settle(shelves_of(s.tab, &s.library, &s.discover, &s.search));
         s
     }
 
@@ -222,11 +228,11 @@ impl FilmsScreen {
 
     pub fn library_came(&mut self, read: Result<Vec<Shelf>, Missing>) {
         self.library = Some(read);
-        self.grid.settle(shelves_of(self.tab, &self.library, &self.discover));
+        self.grid.settle(shelves_of(self.tab, &self.library, &self.discover, &self.search));
     }
 
     pub fn shelves(&self) -> &[Shelf] {
-        shelves_of(self.tab, &self.library, &self.discover)
+        shelves_of(self.tab, &self.library, &self.discover, &self.search)
     }
 
     /// a part of Discover came: the focus stays on its row
@@ -280,12 +286,15 @@ impl FilmsScreen {
 
     /// The sheet follows the focus once it has rested; true when it changed
     pub fn tick(&mut self, now: u32) -> bool {
+        if self.search_tick(now) {
+            return true;
+        }
         let focused = self.focused().cloned();
         if focused.as_ref().map(|c| &c.key) == self.hero.as_ref().map(|h| &h.key) {
             return false;
         }
         let rested = self.hero.is_none() || now.wrapping_sub(self.moved_at) >= HERO_AFTER_MS;
-        if !rested || self.zone == Zone::Buttons {
+        if !rested || matches!(self.zone, Zone::Buttons | Zone::Keyboard) {
             return false;
         }
         self.set_hero(focused);
@@ -294,10 +303,10 @@ impl FilmsScreen {
 
     /// How long until the sheet follows the focus, or until pictures that came are drawn
     pub fn wait_ms(&self, now: u32) -> Option<u32> {
-        let pending = self.focused().map(|c| &c.key) != self.hero.as_ref().map(|h| &h.key) && self.zone != Zone::Buttons;
+        let pending = self.focused().map(|c| &c.key) != self.hero.as_ref().map(|h| &h.key) && !matches!(self.zone, Zone::Buttons | Zone::Keyboard);
         let rest = pending.then(|| HERO_AFTER_MS.saturating_sub(now.wrapping_sub(self.moved_at)).max(1));
         let pictures = self.pictures_waiting.then_some(16);
-        rest.into_iter().chain(pictures).min()
+        rest.into_iter().chain(pictures).chain(self.search.wait_ms(now)).min()
     }
 
     pub fn moving(&self, now: u32) -> bool {
@@ -310,7 +319,14 @@ impl FilmsScreen {
         }
         let has_buttons = !self.buttons().is_empty();
         let has_rows = !self.shelves().is_empty();
+        let searching = self.tab == Tab::Search;
         match (self.zone, key) {
+            (Zone::Keyboard, _) => match self.search.key(key, now) {
+                Leave::Stay => {}
+                Leave::Tabs => self.zone = Zone::Tabs,
+                Leave::Results => self.zone = Zone::Rows,
+                Leave::Close => return Outcome::Close,
+            },
             (Zone::Buttons, Key::Back) if has_rows => self.zone = Zone::Rows,
             (_, Key::Back) => return Outcome::Close,
             (Zone::Tabs, Key::Left | Key::Right) => {
@@ -326,9 +342,10 @@ impl FilmsScreen {
                     self.moved_at = now;
                 }
             }
+            (Zone::Tabs, Key::Down) if searching => self.zone = Zone::Keyboard,
             (Zone::Tabs, Key::Down) => self.zone = if has_buttons { Zone::Buttons } else { Zone::Rows },
             (Zone::Tabs, _) => {}
-            (Zone::Buttons, Key::Up) => self.zone = Zone::Tabs,
+            (Zone::Buttons, Key::Up) => self.zone = if searching { Zone::Keyboard } else { Zone::Tabs },
             (Zone::Buttons, Key::Down) => self.zone = if has_rows { Zone::Rows } else { Zone::Buttons },
             (Zone::Buttons, Key::Left) => self.button = self.button.saturating_sub(1),
             (Zone::Buttons, Key::Right) => self.button = (self.button + 1).min(self.buttons().len().saturating_sub(1)),
@@ -358,18 +375,18 @@ impl FilmsScreen {
                 }
             }
             (Zone::Rows, Key::Up) => {
-                if self.grid.up_down(shelves_of(self.tab, &self.library, &self.discover), false, now) == Moved::OffTop {
+                if self.grid.up_down(shelves_of(self.tab, &self.library, &self.discover, &self.search), false, now) == Moved::OffTop {
                     self.button = 0;
-                    self.zone = if has_buttons { Zone::Buttons } else { Zone::Tabs };
+                    self.zone = if has_buttons { Zone::Buttons } else if searching { Zone::Keyboard } else { Zone::Tabs };
                 }
                 self.moved_at = now;
             }
             (Zone::Rows, Key::Down) => {
-                self.grid.up_down(shelves_of(self.tab, &self.library, &self.discover), true, now);
+                self.grid.up_down(shelves_of(self.tab, &self.library, &self.discover, &self.search), true, now);
                 self.moved_at = now;
             }
             (Zone::Rows, Key::Left | Key::Right) => {
-                self.grid.left_right(shelves_of(self.tab, &self.library, &self.discover), key == Key::Right, now);
+                self.grid.left_right(shelves_of(self.tab, &self.library, &self.discover, &self.search), key == Key::Right, now);
                 self.moved_at = now;
             }
             (_, Key::Digit(_)) => {}
@@ -424,6 +441,50 @@ impl FilmsScreen {
         );
     }
 
+    /// Sends the search once the keys rested: to the plugin and Jellyfin, or (not live) into the fixed library. True when it went.
+    fn search_tick(&mut self, now: u32) -> bool {
+        let Some((seq, text)) = self.search.due(now) else { return false };
+        if !self.live {
+            let found = search::in_fixture(shelves_of(Tab::Library, &self.library, &self.discover, &self.search), &text);
+            self.search_came(seq, found);
+            return true;
+        }
+        search::run(text, move |found| {
+            post(move |app| {
+                if let Some(f) = app.films.as_mut() {
+                    f.search_came(seq, found);
+                }
+                app.redraw = true;
+            })
+        });
+        true
+    }
+
+    pub fn search_came(&mut self, seq: u64, found: search::Found) {
+        if self.search.came(seq, found) && self.tab == Tab::Search {
+            self.grid.reset();
+            self.grid.settle(self.search.shelves());
+        }
+    }
+
+    pub fn typed(&self) -> &str {
+        &self.search.keyboard.typed
+    }
+
+    /// Text from LG's keyboard (SDL text input, behind search::SDL_TEXT_INPUT)
+    pub fn typed_text(&mut self, text: &str, now: u32) {
+        if self.tab == Tab::Search && self.zone == Zone::Keyboard {
+            self.search.typed_text(text, now);
+        }
+    }
+
+    /// The host shot's typing: the field holds `text` and its search is sent
+    pub fn type_for_shot(&mut self, text: &str, now: u32) {
+        self.search.keyboard.typed = text.into();
+        self.search.edited(now);
+        self.search_tick(now + search::SEARCH_AFTER_MS);
+    }
+
     pub fn record_came(&mut self, key: String, rec: Title, chips: Vec<Chip>, scores: Vec<Score>) {
         if let Some(h) = self.hero.as_mut().filter(|h| h.key == key) {
             apply_record(h, rec.clone(), chips.clone(), scores.clone());
@@ -470,6 +531,7 @@ impl FilmsScreen {
     pub fn let_go(&mut self, gfx: &mut Gfx) {
         self.images.let_go_all(gfx);
         gfx.free(&mut self.shade);
+        self.search.want_text_input(false);
     }
 
     fn empty_text(&self) -> (String, bool) {
@@ -479,7 +541,7 @@ impl FilmsScreen {
             (Tab::Library, Some(Err(Missing::NotAnswering))) => (t("{name} is not answering").replace("{name}", "Jellyfin"), true),
             (Tab::Library, Some(Ok(_))) => (t("Nothing found").into(), false),
             (Tab::Discover, _) => self.discover.empty_text(),
-            (other, _) => (ts("%s is not built yet", other.name()), false),
+            (Tab::Search, _) => (self.search.empty_text(), false),
         }
     }
 
@@ -509,7 +571,12 @@ impl FilmsScreen {
         d.picture(shade, 0.0, 0.0, DESIGN_W, DESIGN_H, 1.0);
 
         self.draw_tabs(d);
-        if let Some(hero) = self.hero.clone() {
+        let typing = self.tab == Tab::Search && self.zone == Zone::Keyboard;
+        self.search.want_text_input(typing);
+        if self.tab == Tab::Search {
+            search::draw(d, &mut self.layout, &self.search, typing);
+        }
+        if let Some(hero) = self.hero.clone().filter(|_| !typing) {
             let lines = sheet::lines(&hero, clock, crate::i18n::french());
             let buttons = self.buttons();
             let words: Vec<String> = buttons.iter().map(|b| sheet::button_text(b, &hero, &|i| self.actions.get(i).map(|(_, a)| t(&a.label).to_string()).unwrap_or_default())).collect();
@@ -553,10 +620,12 @@ impl FilmsScreen {
         // the rows are lent out of the screen for the frame, so the pictures and the layout can be used beside them
         let library = self.library.take();
         let found = std::mem::take(&mut self.discover);
-        let shelves = shelves_of(self.tab, &library, &found);
+        let searched = std::mem::take(&mut self.search);
+        let shelves = shelves_of(self.tab, &library, &found, &searched);
         if shelves.is_empty() {
             self.library = library;
             self.discover = found;
+            self.search = searched;
             let (text, retry) = self.empty_text();
             let line = self.layout.fit(&d.fonts, &text, &EMPTY, DESIGN_W - 2.0 * EDGE);
             if let Some(words) = d.text(&line, &EMPTY) {
@@ -593,13 +662,20 @@ impl FilmsScreen {
         d.clip(None);
         self.library = library;
         self.discover = found;
+        self.search = searched;
     }
 }
 
-fn shelves_of<'a>(tab: Tab, library: &'a Option<Result<Vec<Shelf>, Missing>>, discover: &'a Discover) -> &'a [Shelf] {
+fn shelves_of<'a>(
+    tab: Tab,
+    library: &'a Option<Result<Vec<Shelf>, Missing>>,
+    discover: &'a Discover,
+    search: &'a Search,
+) -> &'a [Shelf] {
     match (tab, library) {
         (Tab::Library, Some(Ok(list))) => list,
         (Tab::Discover, _) => discover.shelves(),
+        (Tab::Search, _) => search.shelves(),
         _ => &[],
     }
 }
@@ -741,6 +817,13 @@ impl App {
         }
     }
 
+    pub fn films_text(&mut self, text: &str) {
+        if let Some(f) = self.films.as_mut() {
+            f.typed_text(text, ticks());
+            self.redraw = true;
+        }
+    }
+
     pub fn draw_films(&mut self, now: u32) {
         let clock = clock_now(self);
         self.draw.pictures.next_frame();
@@ -786,8 +869,14 @@ pub fn shot(d: &mut Draw, out: Option<&str>, args: &[String]) -> i32 {
     let clock = Now { hour: 21, minute: 17, twenty_four: true };
     let mut now = 1000;
     f.tick(now);
-    for key in args.iter().filter_map(|a| crate::key_named(a)) {
+    for arg in args {
         now += 400;
+        if let Some(text) = arg.strip_prefix("type=") {
+            f.type_for_shot(&text.replace('_', " "), now);
+            now += search::SEARCH_AFTER_MS;
+            continue;
+        }
+        let Some(key) = crate::key_named(arg) else { continue };
         if f.key(key, now) == Outcome::Close {
             println!("closed");
             return 0;

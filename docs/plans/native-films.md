@@ -299,7 +299,7 @@ first. Text entry is the Settings keyboard (SDL text input to the LG keyboard is
 sign-in (Quick Connect only), the plugin rows seen only in tests (the host shots have no plugin built in).
 
 **U1 and U2 done (2026-11-30, branch `native/films-ui`).** `src/films/screen.rs` is the screen: the tabs Library, Discover and Search
-(Discover and Search say they are not built yet, for U3 and U6), the zones tabs, buttons and rows with the web's keys, Back out. Until I1 it
+(Discover is U3 and Search U6, both below), the zones tabs, buttons and rows with the web's keys, Back out. Until I1 it
 opens only from the dev view `{"view":"films-native"}` (`main.rs` holds it as `App::films`, a few lines) and the host shot `films`.
 `src/films/library.rs` reads the library: the first plugin's `library()` (its rows, then its own `rows()` such as « Tes séries
 reviennent »), Jellyfin's `jellyfin::library` when it fails or none is on, and `jellyfin::unwatched` when the plugin gives no « Not
@@ -335,6 +335,19 @@ vus » and Reprendre. OK plays the card through `screen::open_player`, Back clos
 lines in `main.rs`); the remote's key is I1's. Not in the plugin API: `tonight` takes no mood, so with a plugin that gives three titles
 a mood filters those three (often to fewer); a mood argument (or a bigger draw) is an API change for the next unfreeze. Host shots:
 `films discover`, `films tonight` (`native/lumen/shots/films-discover.png`, `films-tonight.png`, the second in French).
+**U6 done (2026-11-30, branch `native/films-search`).** `src/films/search.rs` is the Search tab, as the web's Media.tsx search: the field,
+the on-screen keyboard (its keys and moves moved out of `settings_screen.rs` into `src/keyboard.rs`, which both use; Settings' shots
+are unchanged to the pixel), and the results as one « Results » row of posters with the title sheet. A search goes 400 ms after the last
+key once it has two letters; an answer older than the last search is dropped. It asks `jellyfin::search` (`/Items?searchTerm=`, films
+and series, 20 at most) and the first plugin's `CatalogSource::search` at once; no plugin, Jellyfin alone. The library's copy of a title
+wins (matched on kind and TMDB id); when nothing came and a server failed, the tab names it (the plugin before Jellyfin), and signed out
+of Jellyfin is not a failure. The keyboard is a zone of its own (`Zone::Keyboard`): Down from the tabs reaches it, Up from its first row
+returns to them, Down from its action row (Space, Delete, Clear) reaches the results, Up from the results or their buttons comes back,
+Back from it goes to the results, else closes. While it has the focus the sheet is not drawn, and the field sits under the tabs; with
+the focus on the results the field becomes a pill on the tabs' line. Host shots: `shots/films-search.png`, `films-search-results.png`
+(the shot's `type=<text>` fills the field; not live, the search looks in the fixture library). Left: **LG's keyboard through SDL text
+input** is written but off (`search::SDL_TEXT_INPUT`, `SDL_TEXTINPUT` → `App::films_text`; to prove on the TV); **voice** (the
+remote's mic) is not done, since LG's voice service needs a TV to find; the web keeps no recent searches, so there are none.
 
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**
