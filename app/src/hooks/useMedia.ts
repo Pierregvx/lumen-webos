@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'preact/hooks';
 import {afterFirstFrame, readCache, writeCache} from '../lib/boot';
 import {cachedServer, imageUrl, resume, type JellyfinServer, type MediaItem} from '../lib/jellyfin';
-import {writeFile} from '../lib/root';
+import {readFile, writeFile} from '../lib/root';
 import {cachedSeerr, myPending, type SeerrServer, type SeerrTitle} from '../lib/seerr';
 import {newSeasons, seerrSource, type NewSeason, type SeasonSource} from '../lib/seasons';
 import {isWebOS} from '../lib/luna';
@@ -48,6 +48,23 @@ function shareResume (jf: JellyfinServer | null, items: MediaItem[]): void {
 	writeFile('resume.json', text).catch(() => { lastShared = ''; });
 }
 
+/** what jellyfin.json holds now: null until it is first read (so a start with the same sign-in writes nothing) */
+let sharedSignIn: string | null = null;
+/** Writes the Jellyfin sign-in to /var/lib/homehook/jellyfin.json for Lumen Native (native/lumen/src/jellyfin.rs: its own Films & series,
+ *  player and library read), at most once per change, and empties it once signed out (Lumen Native then removes its copy). The token is
+ *  in it: the file stays on the TV, as Lumen's own cache does. Nothing is written off the TV. */
+function shareSignIn (jf: JellyfinServer | null): void {
+	if (!isWebOS()) return;
+	const text = jf ? JSON.stringify({url: jf.url, userId: jf.userId, token: jf.token, deviceId: jf.deviceId}) : '';
+	const write = () => {
+		if (text === sharedSignIn) return;
+		sharedSignIn = text;
+		writeFile('jellyfin.json', text).catch(() => { sharedSignIn = null; });
+	};
+	if (sharedSignIn !== null) return write();
+	readFile('jellyfin.json').then((now) => { if (sharedSignIn === null) sharedSignIn = now.trim(); write(); }, write);
+}
+
 /** The Resume row: a plugin's library when one is on (Jellyfin read by its server), else, or when it fails, Jellyfin itself. */
 function readResume (jf: JellyfinServer): Promise<MediaItem[]> {
 	const lib = library();
@@ -83,6 +100,7 @@ export function useMedia (autoSeasons: boolean): MediaState {
 		const sr = cachedSeerr();
 		setJellyfin(jf);
 		setSeerr(sr);
+		shareSignIn(jf);
 		if (!jf) { setLists({resume: [], pending: []}); setSeasons([]); writeCache(CACHE_KEY, null); shareResume(null, []); return; }
 		const source = seasonSource(sr);
 		if (source) newSeasons(jf, source, auto.current).then((list) => { if (ask === seq.current) setSeasons(list); }, () => undefined);
@@ -95,7 +113,7 @@ export function useMedia (autoSeasons: boolean): MediaState {
 			if (ask !== seq.current) return;
 			// one that forgot the sign-in (401) has cleared it; a server that did not answer takes its row away (the cache only serves the
 			// first paint), so there are no tiles pointing at a server that is off
-			if (!cachedServer()) { setJellyfin(null); setLists({resume: [], pending: []}); writeCache(CACHE_KEY, null); shareResume(null, []); return; }
+			if (!cachedServer()) { setJellyfin(null); setLists({resume: [], pending: []}); writeCache(CACHE_KEY, null); shareResume(null, []); shareSignIn(null); return; }
 			shareResume(jf, r || []);
 			setLists((now) => {
 				const next = {resume: r || [], pending: p || []};

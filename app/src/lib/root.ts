@@ -26,8 +26,9 @@ const SETTINGS: Record<string, {category: string; values?: string[]}> = {
 };
 
 /** Files under HOMEHOOK that Lumen may write or read. resume.json is the Resume row as Lumen Native draws it (hooks/useMedia.ts), and
- *  livetv-row.json its Live TV row's IPTV channels (hooks/useLiveTv.ts). lumen-config.json is shared with it too (lib/backup.ts). */
-const FILES = ['lumen-config.json', 'recent', 'immich.json', 'backlight-schedule', 'recos-server.json', 'resume.json', 'livetv-row.json'] as const;
+ *  livetv-row.json its Live TV row's IPTV channels (hooks/useLiveTv.ts). lumen-config.json is shared with it too (lib/backup.ts).
+ *  jellyfin.json is the Jellyfin sign-in Lumen Native reads Jellyfin with (hooks/useMedia.ts), emptied on sign-out. */
+const FILES = ['lumen-config.json', 'recent', 'immich.json', 'backlight-schedule', 'recos-server.json', 'resume.json', 'livetv-row.json', 'jellyfin.json'] as const;
 export type HomehookFile = typeof FILES[number];
 const LOG = `${HOMEHOOK}/lumen.log`;
 const LOG_MAX_BYTES = 64 * 1024;
