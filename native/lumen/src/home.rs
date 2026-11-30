@@ -859,7 +859,12 @@ impl Home {
         if self.zone != Zone::Rows || self.in_live {
             return false;
         }
-        self.moving.is_some() || self.tiles.get(self.focus).is_some_and(|t| t.app.inside.is_none())
+        self.moving.is_some() || self.tiles.get(self.focus).is_some_and(Self::can_move)
+    }
+
+    /// An app can be moved, removed or put in a folder; a folder or a plugged-in input's tile cannot.
+    fn can_move(tile: &Tile) -> bool {
+        tile.app.inside.is_none() && !tile.app.id.starts_with(crate::inputs::TILE_PREFIX)
     }
 
     pub fn hold(&mut self, d: &Draw, now: u32) {
@@ -869,7 +874,7 @@ impl Home {
             Zone::Rows if self.engaged => {
                 if self.moving.is_some() {
                     self.open_menu(false);
-                } else if let Some(tile) = self.tiles.get(self.focus).filter(|t| t.app.inside.is_none()) {
+                } else if let Some(tile) = self.tiles.get(self.focus).filter(|t| Self::can_move(t)) {
                     self.moving = Some(tile.app.id.clone());
                 }
             }
@@ -1331,6 +1336,9 @@ impl Home {
             folder_picture(inside)
         } else if let Some(glyph) = tile.app.glyph {
             glyph_picture(glyph)
+        } else if tile.app.id.starts_with(crate::inputs::TILE_PREFIX) {
+            let icon = tile.app.icon_file.as_deref().and_then(decoded);
+            icon.map_or_else(|| Self::monogram(d, &tile.app.title), |icon| crate::inputs::tile_picture(&icon, TILE_H as usize))
         } else {
             let from_file = tile.app.icon_file.as_deref().and_then(decoded);
             if let Some(icon) = &from_file {

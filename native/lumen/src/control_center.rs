@@ -1242,8 +1242,8 @@ mod tests {
     fn inputs_open_the_one_chosen_and_up_past_the_first_closes() {
         let mut p = ControlCenter::fresh(Kind::Inputs(Vec::new()), "auto", 0);
         *p.inputs.lock().unwrap() = Some(vec![
-            Input { app_id: "com.webos.app.livetv".into(), label: "Live TV".into(), icon: "tv.png".into() },
-            Input { app_id: "com.webos.app.hdmi1".into(), label: "Chromecast".into(), icon: "HDMI_1.png".into() },
+            Input { app_id: "com.webos.app.livetv".into(), label: "Live TV".into(), icon: "tv.png".into(), connected: true },
+            Input { app_id: "com.webos.app.hdmi1".into(), label: "Chromecast".into(), icon: "HDMI_1.png".into(), connected: true },
         ]);
         assert_eq!(press(&mut p, &[Key::Down, Key::Ok], 0), Outcome::Open("com.webos.app.hdmi1".into()));
         assert_eq!(press(&mut p, &[Key::Down], 5000), Outcome::Stay);
@@ -1255,8 +1255,8 @@ mod tests {
     fn the_source_button_moves_down_the_inputs_and_round() {
         let mut p = ControlCenter::fresh(Kind::Inputs(Vec::new()), "auto", 0);
         *p.inputs.lock().unwrap() = Some(vec![
-            Input { app_id: "com.webos.app.livetv".into(), label: "Live TV".into(), icon: "tv.png".into() },
-            Input { app_id: "com.webos.app.hdmi1".into(), label: "Chromecast".into(), icon: "HDMI_1.png".into() },
+            Input { app_id: "com.webos.app.livetv".into(), label: "Live TV".into(), icon: "tv.png".into(), connected: true },
+            Input { app_id: "com.webos.app.hdmi1".into(), label: "Chromecast".into(), icon: "HDMI_1.png".into(), connected: true },
         ]);
         assert!(p.next_input(0, 100.0));
         assert_eq!(press(&mut p, &[Key::Ok], 500), Outcome::Open("com.webos.app.hdmi1".into()));
