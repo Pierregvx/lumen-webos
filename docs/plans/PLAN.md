@@ -73,6 +73,14 @@ server made from the contract's examples, built in from the draft folder; not on
       stand-in page is closed so it reloads with the new id), the gear, Prime and Source open its panels, LG Channels and GUIDE still open
       the web Lumen's Guide, Disney+ the web « Ce soir ? »; a wake from standby after a film in the web Lumen opens Lumen Native; after a
       reboot, power-on opens it. Then `web` puts every button back as it was (`cmp` with `keybinds.json.bak-avant-native`).
+- [ ] Lumen Native's plugin registry (2026-11-30, branch `native/plugin-api`, lot F1) **(verify)**: built with a plugin
+      (`LUMEN_NATIVE_PLUGINS=1 sh tools/build_native.sh`, the link `native/lumen/plugins` to Ciné Pierro's `lumen-native/`), the log
+      says `plugins: cinepierro` at start, and nothing else changes (no screen uses a plugin before lot U1). Check on the TV: the app starts
+      and runs as before (the release profile now unwinds, `panic = "unwind"`, so the registry can catch a plugin's panic), and with
+      `plugin-cinepierro.json` holding `{"server": "http://<address>:8787"}` in the store, `plugins.json`'s switch on, a start writes
+      the server's features there (`hello`). `cargo test` covers the registry (cut after 20 s, a panic caught, set aside after 3) and
+      the HTTP call (any method and headers, the body of an error) on the host.
+
 - [ ] Lumen Native's Settings guard rails (2026-11-30, branch `native/scripts-switch`) **(verify)**: no "Old Lumen" row and no
       `retire-web` verb anywhere, Side apps hidden; Settings > Films & series… opens the web Lumen with
       `{"view":"settings","page":"media","from":"com.samrenfrew.lumen.native"}` (needs the web side, lot W); Home Screen > Resume picture
