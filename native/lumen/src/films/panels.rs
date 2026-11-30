@@ -5,14 +5,16 @@
 // `Panel::key` only moves and ticks; what a panel does when it is done (`finish`) runs here too, with the app: the plugin calls go to the
 // plugin's worker, their answers come back as a toast, a page, another panel or a reread of the title (`follow`).
 //
-// The Form's line of text needs the TV's keyboard, which comes with Search (lot U6): until then OK on it says so, and the form is sent
-// with the line empty, which a form allows.
+// The Form's line of text is typed on the on-screen keyboard Search uses (crate::keyboard, its keys drawn by search.rs): OK on the line
+// opens it in the panel, Done (or Down from its bottom row) keeps the text and goes to Send, Back leaves it as it was.
 use super::library::Card;
 use super::pages::{self, Place, Source};
+use super::search;
 use crate::draw::{Draw, Style};
 use crate::gfx::{DESIGN_H, DESIGN_W};
 use crate::home::Key;
-use crate::i18n::{t, ts};
+use crate::i18n::{later, t, t_as};
+use crate::keyboard::{Keyboard, Pressed};
 use crate::layout::Layout;
 use crate::plugins::{self, Outcome as Answer};
 use crate::{post, App};
@@ -64,7 +66,12 @@ pub struct Form {
     pub option: String,
     pub text: String,
     pub at: usize,
+    /// the keyboard over the form while the line of text is typed
+    pub keyboard: Option<Keyboard>,
 }
+
+/// the keyboard's action row in a form: Space, Delete, Clear, Done
+const FORM_ACTIONS: [&str; 4] = [later("Space"), later("Delete"), later("Clear"), later("Done")];
 
 /// A plugin's short list
 pub struct Choice {
@@ -89,8 +96,6 @@ pub enum Step {
     Close,
     /// OK on what sends: `finish` it
     Done,
-    /// a word to show at the foot of the screen
-    Say(String),
 }
 
 fn moved(at: &mut usize, key: Key, last: usize) {
@@ -161,15 +166,42 @@ impl Quality {
 impl Form {
     pub fn new(plugin: &'static str, spec: FormSpec) -> Form {
         let option = spec.options.first().map(|o| o.id.clone()).unwrap_or_default();
-        Form { plugin, spec, option, text: String::new(), at: 0 }
+        Form { plugin, spec, option, text: String::new(), at: 0, keyboard: None }
     }
     fn text_row(&self) -> usize {
         self.spec.options.len()
+    }
+
+    /// A key while the keyboard is open: Done or Down from its bottom row keeps the text, Back leaves the line as it was
+    fn type_key(&mut self, key: Key) {
+        let Some(k) = self.keyboard.as_mut() else { return };
+        match k.key(key) {
+            Pressed::Action(0) => {
+                if !k.typed.is_empty() && !k.typed.ends_with(' ') {
+                    k.typed.push(' ');
+                }
+            }
+            Pressed::Action(1) => k.delete(),
+            Pressed::Action(2) => k.typed.clear(),
+            Pressed::Action(_) | Pressed::OffBottom => {
+                self.text = k.typed.trim().to_string();
+                self.keyboard = None;
+                self.at = self.text_row() + 1;
+            }
+            Pressed::None if key == Key::Back => self.keyboard = None,
+            _ => {}
+        }
     }
 }
 
 impl Panel {
     pub fn key(&mut self, key: Key) -> Step {
+        if let Panel::Form(f) = self {
+            if f.keyboard.is_some() {
+                f.type_key(key);
+                return Step::Stay;
+            }
+        }
         if key == Key::Back {
             return Step::Close;
         }
@@ -224,7 +256,9 @@ impl Panel {
                     f.option = f.spec.options[f.at].id.clone();
                     f.at = text;
                 } else if f.at == text {
-                    return Step::Say(ts("%s is not built yet", t("Typing")));
+                    let mut k = Keyboard::new(&search::KEY_ROWS, FORM_ACTIONS.len());
+                    k.reset(&f.text);
+                    f.keyboard = Some(k);
                 } else {
                     return Step::Done;
                 }
@@ -644,6 +678,11 @@ pub fn first_shown(count: usize, at: usize) -> usize {
 /// Draws the panel over the screen: a shade, then its box in the middle
 pub fn draw(d: &mut Draw, layout: &mut Layout, panel: &Panel) {
     d.fill(0.0, 0.0, DESIGN_W, DESIGN_H, 0.0, [0.0, 0.0, 0.0, 0.7]);
+    if let Panel::Form(f) = panel {
+        if let Some(k) = &f.keyboard {
+            return draw_typing(d, layout, f, k);
+        }
+    }
     let s = shown(panel);
     let inner = BOX_W - 2.0 * PAD;
     let first = first_shown(s.rows.len(), s.at);
@@ -724,6 +763,30 @@ pub fn draw(d: &mut Draw, layout: &mut Layout, panel: &Panel) {
         }
         y += 36.0;
     }
+}
+
+/// A form's line of text being typed: the form's heading and title, the field, the keyboard
+fn draw_typing(d: &mut Draw, layout: &mut Layout, f: &Form, k: &Keyboard) {
+    let keys = search::keys_width();
+    let rows = (k.action_row() + 1) as f32;
+    let h = PAD + 40.0 + 52.0 + 20.0 + search::FIELD_H + 26.0 + rows * (search::KEY_H + search::KEY_GAP) - search::KEY_GAP + PAD;
+    let w = keys + 2.0 * PAD;
+    let (x, mut y) = ((DESIGN_W - w) / 2.0, ((DESIGN_H - h) / 2.0).max(40.0));
+    d.fill(x, y, w, h, 32.0, [0.098, 0.106, 0.157, 0.97]);
+    y += PAD;
+    let ask = layout.fit(&d.fonts, t(&f.spec.heading), &ASK, keys);
+    if let Some(text) = d.text(&ask, &ASK) {
+        text.draw(d, x + PAD, y + 24.0, 1.0);
+    }
+    y += 40.0;
+    let title = layout.fit(&d.fonts, &f.spec.title, &TITLE, keys);
+    if let Some(text) = d.text(&title, &TITLE) {
+        text.draw(d, x + PAD, y + 40.0, 1.0);
+    }
+    y += 52.0 + 20.0;
+    search::draw_field(d, layout, &k.typed, t(&f.spec.placeholder), x + PAD, y, keys);
+    y += search::FIELD_H + 26.0;
+    search::draw_keys(d, k, x + PAD, y, keys, |c| (if c == 2 { t_as("Clear (keyboard)", FORM_ACTIONS[c]) } else { t(FORM_ACTIONS[c]) }).to_string());
 }
 
 /// A panel over the fixture's titles, for the host shots `films rate|seasons|quality|form|choice`
@@ -911,8 +974,24 @@ mod tests {
         assert_eq!(p.key(Key::Ok), Step::Stay);
         let Panel::Form(f) = &p else { panic!() };
         assert_eq!((f.option.as_str(), f.at), ("b", 2));
-        assert!(matches!(p.key(Key::Ok), Step::Say(_)), "the line of text waits for the TV's keyboard");
-        p.key(Key::Down);
+        // OK on the line opens the keyboard (on its second row's first key, « q »); Back leaves the line as it was
+        assert_eq!(p.key(Key::Ok), Step::Stay);
+        p.key(Key::Ok);
+        p.key(Key::Back);
+        let Panel::Form(f) = &p else { panic!() };
+        assert!(f.keyboard.is_none() && f.text.is_empty() && f.at == 2);
+        // typed again: « q », Space, then Done keeps « q » and goes to Send
+        p.key(Key::Ok);
+        p.key(Key::Ok);
+        let Panel::Form(f) = &mut p else { panic!() };
+        f.keyboard.as_mut().unwrap().at = (4, 0);
+        p.key(Key::Ok);
+        p.key(Key::Right);
+        p.key(Key::Right);
+        p.key(Key::Right);
+        assert_eq!(p.key(Key::Ok), Step::Stay);
+        let Panel::Form(f) = &p else { panic!() };
+        assert_eq!((f.text.as_str(), f.at, f.keyboard.is_none()), ("q", 3, true));
         assert_eq!(p.key(Key::Ok), Step::Done);
         let mut c = Panel::Choice(Choice { plugin: "x", spec: ChoiceSpec { title: "T".into(), note: None, rows: vec!["Now".into(), "Tonight".into()], pick: Arc::new(|_, _| Ok(ActionResult::default())) }, at: 0 });
         c.key(Key::Down);

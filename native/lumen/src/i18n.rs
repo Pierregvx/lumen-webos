@@ -521,7 +521,6 @@ const FR: &[(&str, &str)] = &[
     ("Type a title", "Tape un titre"),
     ("Type the API key first", "Tape d'abord la clé API"),
     ("Type the server address first", "Tape d'abord l'adresse du serveur"),
-    ("Typing", "La saisie"),
     ("Uninstall App", "Désinstaller l'app"),
     ("Uninstalled", "Désinstallée"),
     ("Unknown", "Inconnu"),

@@ -362,10 +362,12 @@ ticks, « Request (n) »; a long list scrolls), its last step (`request_offer` o
 as they come, starting on the catalog's `pick` unless moved; « Right now »; without an offer one Request row, and a series' seasons go at
 once), a plugin's Form and Choice. `follow` handles every `ActionResult` (toast or error, page, form, choice, reload). A request taken marks
 the title Requested on every row and page and rereads the hero's record. Screen hooks are one grouped `impl FilmsScreen` block in
-screen.rs. Left: the Form's line of text needs the TV keyboard (U6; OK on it says it is not built yet, the form is sent with it empty);
+screen.rs. The Form's line of text is typed on U6's keyboard (`crate::keyboard`, its keys and field drawn by `search::draw_keys` and
+`draw_field`) inside the panel: OK on the line opens it, Space, Delete, Clear, Done; Done or Down from its bottom row keeps the text and
+goes to Send, Back leaves the line as it was. Left:
 a person page has no photo or biography line (`Page` has neither: an API change for the next unfreeze); the score given is not kept on
 the TV itself (the web keeps `lib/ratings.ts`), only through the plugins' `rated` and the next record read. Host shots: `films-page`,
-`films-rate`, `films-seasons`, `films-quality`, `films-form`, `films-choice`.
+`films-rate`, `films-seasons`, `films-quality`, `films-form`, `films-form-keyboard`, `films-choice`.
 
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**

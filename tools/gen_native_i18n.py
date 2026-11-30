@@ -44,7 +44,6 @@ NATIVE = {
 "Cast": "Casting",
 "No plugin gives a catalog": "Aucun plugin ne donne de catalogue",
 "Send": "Envoyer",
-"Typing": "La saisie",
 "Available": "Disponible",
 "Couldn't open YouTube": "Impossible d'ouvrir YouTube",
 "Discover": "Découvrir",

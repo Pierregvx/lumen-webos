@@ -346,7 +346,6 @@ impl FilmsScreen {
                     Outcome::Stay
                 }
                 Step::Done => Outcome::PanelDone,
-                Step::Say(words) => Outcome::Press(Press::Status(words)),
             };
         }
         if let Some(n) = self.tonight.as_mut() {

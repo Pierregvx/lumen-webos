@@ -35,13 +35,14 @@ pub const RESULTS: &str = later("Results");
 /// (verify) LG's keyboard through SDL text input; off until seen on the TV. LUMEN_SDL_TEXT_INPUT=1 turns it on in a host run.
 pub const SDL_TEXT_INPUT: bool = false;
 
-const KEY_ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjklé", "zxcvbnm'-:"];
+/// the keyboard's letters, shared with a plugin form's line of text (panels.rs)
+pub const KEY_ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjklé", "zxcvbnm'-:"];
 const KEY_ACTIONS: [&str; 3] = [later("Space"), later("Delete"), later("Clear")];
 const KEY_W: f32 = 72.0;
-const KEY_H: f32 = 64.0;
-const KEY_GAP: f32 = 10.0;
+pub const KEY_H: f32 = 64.0;
+pub const KEY_GAP: f32 = 10.0;
 const FIELD_TOP: f32 = 136.0;
-const FIELD_H: f32 = 64.0;
+pub const FIELD_H: f32 = 64.0;
 const KEYS_TOP: f32 = 226.0;
 /// the field while the results have the focus: a pill on the tabs' line, left
 const PILL_TOP: f32 = 44.0;
@@ -324,33 +325,52 @@ pub fn draw(d: &mut Draw, layout: &mut Layout, s: &Search, typing: bool) {
         }
         return;
     }
-    let width = KEY_ROWS[0].chars().count() as f32 * (KEY_W + KEY_GAP) - KEY_GAP;
-    d.fill(EDGE, FIELD_TOP, width, FIELD_H, FIELD_H / 2.0, [1.0, 1.0, 1.0, 1.0]);
+    let width = keys_width();
+    draw_field(d, layout, &s.keyboard.typed, placeholder, EDGE, FIELD_TOP, width);
+    draw_keys(d, &s.keyboard, EDGE, KEYS_TOP, width, |c| (if c == 2 { t_as("Clear (keyboard)", KEY_ACTIONS[c]) } else { t(KEY_ACTIONS[c]) }).to_string());
+    let hint = t("Arrows and OK type · Down reaches the results");
+    let left = EDGE + width + 60.0;
+    let line = layout.fit(&d.fonts, hint, &HINT, crate::gfx::DESIGN_W - left - EDGE);
+    if let Some(words) = d.text(&line, &HINT) {
+        words.draw(d, left, FIELD_TOP + 40.0, 0.6);
+    }
+}
+
+/// The keyboard's width: its first row's keys
+pub fn keys_width() -> f32 {
+    KEY_ROWS[0].chars().count() as f32 * (KEY_W + KEY_GAP) - KEY_GAP
+}
+
+/// The white field with what is typed (its end, when it is longer than the field) and the caret, or the placeholder
+pub fn draw_field(d: &mut Draw, layout: &mut Layout, typed: &str, placeholder: &str, x: f32, top: f32, width: f32) {
+    d.fill(x, top, width, FIELD_H, FIELD_H / 2.0, [1.0, 1.0, 1.0, 1.0]);
     let room = width - 60.0;
-    let mut shown = s.keyboard.typed.clone();
+    let mut shown = typed.to_string();
     while !shown.is_empty() && layout.width(&d.fonts, &shown, &FIELD) > room {
         shown.remove(0);
     }
-    let baseline = FIELD_TOP + 43.0;
-    let mut caret_x = EDGE + 30.0;
+    let baseline = top + 43.0;
+    let mut caret_x = x + 30.0;
     if shown.is_empty() {
         let line = layout.fit(&d.fonts, placeholder, &FIELD, room);
         if let Some(words) = d.text(&line, &FIELD) {
-            words.draw(d, EDGE + 30.0, baseline, 0.45);
+            words.draw(d, x + 30.0, baseline, 0.45);
         }
     } else if let Some(words) = d.text(&shown, &FIELD) {
-        words.draw(d, EDGE + 30.0, baseline, 1.0);
+        words.draw(d, x + 30.0, baseline, 1.0);
         caret_x += words.advance + 3.0;
     }
-    d.fill(caret_x, FIELD_TOP + 13.0, 3.0, FIELD_H - 26.0, 1.5, [0.067, 0.067, 0.067, 1.0]);
+    d.fill(caret_x, top + 13.0, 3.0, FIELD_H - 26.0, 1.5, [0.067, 0.067, 0.067, 1.0]);
+}
 
-    let k = &s.keyboard;
+/// The keys from `top`, the focused one grown over its neighbours; `action` names a key of the action row
+pub fn draw_keys(d: &mut Draw, k: &Keyboard, x: f32, top: f32, width: f32, action: impl Fn(usize) -> String) {
     let wide = (width - (k.actions() - 1) as f32 * KEY_GAP) / k.actions() as f32;
     let mut keys: Vec<(usize, usize, f32, f32, f32)> = Vec::new();
     for r in 0..=k.action_row() {
         let (kw, n) = if r < k.action_row() { (KEY_W, k.width(r)) } else { (wide, k.actions()) };
         for c in 0..n {
-            keys.push((r, c, EDGE + c as f32 * (kw + KEY_GAP), KEYS_TOP + r as f32 * (KEY_H + KEY_GAP), kw));
+            keys.push((r, c, x + c as f32 * (kw + KEY_GAP), top + r as f32 * (KEY_H + KEY_GAP), kw));
         }
     }
     // the focused key last, so it grows over its neighbours
@@ -361,17 +381,11 @@ pub fn draw(d: &mut Draw, layout: &mut Layout, s: &Search, typing: bool) {
         let (bw, bh) = (w * scale, KEY_H * scale);
         let (bx, by) = (x - (bw - w) / 2.0, y - (bh - KEY_H) / 2.0);
         d.fill(bx, by, bw, bh, 20.0 * scale, if focused { [1.0, 1.0, 1.0, 1.0] } else { [1.0, 1.0, 1.0, 0.1] });
-        let label = k.letter(r, c).unwrap_or_else(|| (if c == 2 { t_as("Clear (keyboard)", KEY_ACTIONS[c]) } else { t(KEY_ACTIONS[c]) }).to_string());
+        let label = k.letter(r, c).unwrap_or_else(|| action(c));
         let style = if focused { &KEY_FOCUSED } else { &KEY };
         if let Some(words) = d.text(&label, style) {
             words.draw(d, x + (w - words.advance) / 2.0, y + 43.0, if focused { 1.0 } else { 0.94 });
         }
-    }
-    let hint = t("Arrows and OK type · Down reaches the results");
-    let left = EDGE + width + 60.0;
-    let line = layout.fit(&d.fonts, hint, &HINT, crate::gfx::DESIGN_W - left - EDGE);
-    if let Some(words) = d.text(&line, &HINT) {
-        words.draw(d, left, FIELD_TOP + 40.0, 0.6);
     }
 }
 
