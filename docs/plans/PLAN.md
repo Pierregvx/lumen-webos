@@ -127,6 +127,14 @@ server made from the contract's examples, built in from the draft folder; not on
       sent to the native id plays there. Set back to web: the tile and Resume OK open the web Lumen as before, and a `films`/`tonight`/
       `play` launch sent to the native id ends in the web Lumen. The remote's keys still go to the web Lumen (`remote-binds.json`
       `DISNEYPLUS: web:tonight`); what to change to route them is in the plan. Host shots `films-from-tile.png`, `player-from-resume.png`.
+- [ ] Lumen Native's player, P4 (2026-11-30, branch `native/player-trickplay`, `docs/plans/native-films.md` > P4 done) **(verify)**:
+      with Ciné Pierro's server at contract revision 22 with `?tile=k` (its branch `server/trickplay-tile`, not live yet) and Play in =
+      Lumen Native, on a film Jellyfin has made trickplay for. Check: Left/Right show the picture of the aimed time over the pill within
+      a moment, the right one (compare after the jump lands), and the title steps aside; holding presses back and forth stays smooth;
+      `nctl.mjs state` `rss_kb` does not grow by tens of MB after a few minutes of jumps. Watch a film's last minutes to its end (or Back
+      in the credits): « Tu viens de finir » shows over native Films or the home, OK rates it (the score on the title in Films and in
+      Ciné Pierro's page), Back skips. The last episode of a series asks for the series; an episode with one after it asks nothing.
+      Host shots `host-shot.sh out.png player right right right`, `player-rate`.
 - [ ] Lumen Native's player spike (2026-11-30, branch `native/player-spike`, `docs/plans/native-films.md` section 1) **(verify)**:
       on a dev build, `{"view":"player-probe"}` or `tools/tv/nctl.mjs play <url> [startMs]` loads a title on `com.webos.media` through a
       second bus handle (`com.webos.media.client.lumen`), with the window exported, placed full screen and cleared to alpha 0, and the

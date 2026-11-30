@@ -264,7 +264,7 @@ was it), progress every 10 s and right after a pause, a play or a jump, and one 
 another view, quit). When nothing opens the title, the window cannot carry video, or the pipeline fails, the player closes and the web
 Lumen gets `{"play":{id,ticks}}` from where it was. Dev builds: `nctl.mjs open <id> [fromS]`. Shots: `host-shot.sh out.png player`
 (subtitles on), `player down right ok` (the menu). Not done: HLS (spike f), image subtitles through the server (h), the rating at a
-watched-to-the-end stop (P4, the stop's `true` is only logged), held-key 30 s jumps (SDL gives no repeat flag here).
+watched-to-the-end stop (done in P4, below), held-key 30 s jumps (SDL gives no repeat flag here).
 
 **P3 done (2026-11-30, branch `native/player-episodes`).** For an episode, the player asks `Sources::about` on its worker once the
 title opens: the series' episodes (`jellyfin::item`, then `jellyfin::episodes`, stills through `jellyfin::picture_url`) and its segments
@@ -278,8 +278,33 @@ opens from its start 8 s after the credits begin (else at the end, or at `Ended`
 end; after three episodes started by themselves with no key, « Tu es toujours là ? » and nothing starts by itself (keys on the card do not
 count; any other key does). Skip intro shows during the intro (until 2 s before its end) with nothing else open; OK seeks to its end.
 Stills come through a `films::images::Images` of the player's own, let go when it closes. Shots: `host-shot.sh out.png player-episode down
-right right right ok` (the list), `player-intro`, `player-next`, `player-still` (the fake series in `fake.rs`). Not done: the trickplay
-tile (P4; `Play::trickplay` carries the sheets since API v2).
+right right right ok` (the list), `player-intro`, `player-next`, `player-still` (the fake series in `fake.rs`). The trickplay tile came
+in P4 (below).
+
+**P4 done (2026-11-30, branch `native/player-trickplay`).** The audio menu was already done in P2 (Audio · EN, each track, chosen by
+language in the pipeline's order, kept per film or series), so P4 is two things. **The seek bar's picture** (`src/player/trick.rs`):
+while Left/Right presses add up a jump, the picture of the time it aims at shows over the jump pill, 400 × 225 at most (the web's 1.25 ×
+320 × 180, its own shape kept), centred on the knob, and the title steps aside meanwhile. Picture i = position / interval (the last past
+the end), on sheet i / (cols × rows) as tile i % (cols × rows), asked as `{sheets}/{n}.jpg?tile={k}`: Ciné Pierro's server (contract
+revision 22, server item 6) cuts that one picture out of Jellyfin's sheet and sends 320 × 180, so the TV never decodes a sheet. It goes
+through the player's own `films::images::Images` (new kind `Tile`: fitted, never trimmed; signed by the plugin's `picture_headers`; a
+file over 256 KB is taken for a whole sheet and dropped before decoding), and is let go with the player's other pictures when it closes.
+The next press each way and a 30 s press ahead are asked for first, then the one shown (the worker takes the last asked first). Jellyfin's
+own trickplay is not used when no plugin gives sheets: it serves only whole sheets (3200 × 1800, 25 MB decoded for one 320 × 180
+picture), SDL_image cannot decode at a reduced size, and a jump crossing sheets would cost that memory and a few hundred ms of the
+pictures' worker each time; without a plugin the pill shows alone, as before. **« You finished X »** (`films::panels::AfterPlay`): when
+the source's stop answers « watched to the end » (`PlaySource::stop`'s `true`, Ciné Pierro's `finished`), the player leaves the title to
+rate in a slot the app holds (from its worker, so a stop sent as the player closes still counts), and once the player is gone the U5 Rate
+panel shows over what is under it (native Films or the home), as the web's App.tsx `toRateNow`: « Tu viens de finir », the title, 1 to
+10 from 7, « OK pour noter sur 10 et affiner tes suggestions » / « Retour pour passer ». OK sends the score to the plugins (`rated`, and
+the Films card's score when it shows), Back a skip (`rated` with none). What is rated, as the web's `toRate`: a film by its id; an
+episode only when no episode comes after it (the web asks for a series once none is left unwatched), for its series (`About::series_id`,
+from the plugin's play or Jellyfin). Not as the web: a title rated before is asked again (the play does not say a title's own score), and
+when the player was opened by another app's launch (`from`), the panel waits in Lumen Native while that app comes back. Tests: `trick.rs`
+(the tile of a time, the neighbours), the player (a jump asks the target last and its neighbours first; a film watched to the end is left
+to rate, one stopped before is not; a series after its last episode only), `panels.rs` (« You finished »), `images.rs` (a tile keeps its
+shape). Shots: `host-shot.sh out.png player right right right` (the picture over « +30 s »; `fixtures/trickplay/2.jpg` stands for the
+server's tile), `player-rate` (the fake film's last seconds, then the panel over the home); kept as `native/lumen/shots/player-trickplay.png` and `player-rate.png`.
 
 **N1 done (2026-11-30, branch `native/settings-films`).** `src/settings_films.rs`: Settings > Films & series is a page of its own (Group
 `Media`, first under the tabs): Jellyfin address, Quick Connect (code on the row and in a toast, asked every 2 s for 3 minutes, as the
@@ -411,8 +436,8 @@ the one signature change); `Play` has `title`, `series_id`, `segments` {intro, c
 `trickplay` {sheet geometry, sheets' address}, `AudioTrack::ordinal` (the player's audio index when the pipeline names no languages), and
 `PlaySource::episodes(series_id)` gives the player's list (seasons, « 3. Name », minutes, watched, progress, still). Ciné Pierro's crate
 uses all of it with contract revision 22 (feature `native`): sized pictures under `/api/tv/v1/img`, the French lines, `/library`'s rows,
-`/episodes/:seriesId`, the play's extras, `/tonight?mood=`, and `/scores`' line read with a title's record. Not yet drawn: the trickplay
-tile (P4) and `ItemRow::wide` (every row is posters).
+`/episodes/:seriesId`, the play's extras, `/tonight?mood=`, and `/scores`' line read with a title's record. The trickplay tile is drawn
+since P4 (single pictures through `?tile=k`); not yet drawn: `ItemRow::wide` (every row is posters).
 
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**
