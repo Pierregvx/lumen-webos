@@ -6,6 +6,7 @@ use crate::ffi::*;
 use crate::gfx::{Tex, DESIGN_H, DESIGN_W};
 use crate::home::Key;
 use crate::livetv::DEFAULT_ROW_CHANNELS;
+use crate::settings_films as films;
 use crate::settings_options::{self as opts, cities_in, group_named, City, Facts, Group, Kind, Opt, GROUPS};
 use crate::settings_tv::{self as tv, Shared};
 use crate::text::Shadow;
@@ -496,7 +497,7 @@ impl SettingsScreen {
     }
 
     fn options(&mut self) -> Rc<Vec<Opt>> {
-        let changed = self.live.lock().map_or(0, |l| l.changed);
+        let changed = self.live.lock().map_or(0, |l| l.changed).wrapping_add(films::generation() as u32);
         if let Some((generation, seen, all)) = &self.cached {
             if *generation == self.generation && *seen == changed {
                 return all.clone();
@@ -675,12 +676,6 @@ impl SettingsScreen {
                     acts.push(Activate::Push(Page::Grid(tab), 0));
                     glyphs.push(glyph);
                 }
-                // Films & series lives in the web Lumen: one row that opens its page there, under the tabs
-                if let Some(films) = all.iter().find(|o| o.id == opts::FILMS_SETTINGS) {
-                    rows.push(Row { label: films.label.clone(), value: None, chevron: false, ticked: None });
-                    acts.push(Activate::Option(opts::FILMS_SETTINGS));
-                    glyphs.push(opts::FILM);
-                }
                 for g in groups {
                     rows.push(Row { label: t(g.1).into(), value: None, chevron: true, ticked: None });
                     acts.push(Activate::Push(Page::Group(g.0), 0));
@@ -808,7 +803,18 @@ impl SettingsScreen {
         self.lifts.iter().find(|l| l.index == index).map_or(0.0, |l| l.anim.at(now))
     }
 
+    fn films(&mut self, answer: films::Answer) -> Outcome {
+        match answer {
+            films::Answer::Stay => Outcome::Stay,
+            films::Answer::Toast(text, error) => Outcome::Toast(text, error),
+            films::Answer::Config(changes) => self.changed(changes),
+        }
+    }
+
     fn activate_option(&mut self, id: &'static str, now: u32) -> Outcome {
+        if let Some(answer) = films::activate(id, &self.config) {
+            return self.films(answer);
+        }
         let all = self.options();
         let Some(o) = all.iter().find(|o| o.id == id).cloned() else { return Outcome::Stay };
         match &o.kind {
@@ -836,6 +842,9 @@ impl SettingsScreen {
     }
 
     fn choose(&mut self, o: &Opt, index: usize) -> Outcome {
+        if let Some(answer) = films::chosen(o.id, index) {
+            return self.films(answer);
+        }
         match opts::chosen(o, index, &self.config, &self.cities) {
             Ok(changes) => self.changed(changes),
             Err(why) => Outcome::Toast(why, false),
@@ -1216,6 +1225,11 @@ impl SettingsScreen {
                 2 => self.typed.clear(),
                 _ => {
                     let value = self.typed.trim().to_string();
+                    if let Some(answer) = films::typed(id, &value) {
+                        let out = self.films(answer);
+                        self.pop(now);
+                        return out;
+                    }
                     if let Ok(mut live) = self.live.lock() {
                         if id == "immich-url" {
                             live.immich.url = value;
@@ -1878,7 +1892,10 @@ mod tests {
         for key in [Key::Down, Key::Down] {
             screen.react(key, 0);
         }
-        assert_eq!(at(&mut screen).2, "Films & series…", "Films & series under the tabs");
+        assert_eq!(at(&mut screen).2, "Films & series", "Films & series under the tabs");
+        screen.react(Key::Ok, 0);
+        assert_eq!(at(&mut screen), ("Films & series".into(), "slist__row--focused".into(), "Jellyfin address".into()));
+        screen.react(Key::Back, 0);
         for key in [Key::Down, Key::Down, Key::Ok] {
             screen.react(key, 0);
         }

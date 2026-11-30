@@ -2,8 +2,8 @@
 // gives one, a series' episodes, what to play and how Jellyfin hears of it when no plugin plays, and the pictures' addresses at the size
 // they are drawn (films/images.rs). The same reads as the web's app/src/lib/jellyfin.ts and lib/player.ts, so both apps show the same rows.
 //
-// The sign-in: until native Settings has its own (lot N1), the web Lumen writes /var/lib/homehook/jellyfin.json ({url, userId, token,
-// deviceId}) through its root.ts, and empties it when it signs out. `refresh` copies it, on a start and each time Lumen comes to the front,
+// The sign-in: Lumen Native's own, from Settings > Films & series (lot N1, below), wins. Else the web Lumen's: it writes
+// /var/lib/homehook/jellyfin.json ({url, userId, token, deviceId}) through its root.ts, and empties it when it signs out. `refresh` copies it, on a start and each time Lumen comes to the front,
 // into Lumen's own folder in /tmp, readable by Lumen alone (root.rs copy_jellyfin); a copy whose source went is removed. The token is never
 // written to the log.
 //
@@ -57,9 +57,168 @@ pub fn parse(text: &str) -> Option<Jellyfin> {
     (url_ok && device_ok && plain(&j.user_id) && plain(&j.token) && plain(&j.device_id)).then_some(j)
 }
 
-/// The sign-in as last copied, or none (signed out in the web Lumen, never signed in, or not copied yet).
+/// The sign-in Lumen Native uses (see `chosen`): its own, from Settings > Films & series, else the web Lumen's as last copied, unless it
+/// was signed out of here. None: never signed in, signed out, or not copied yet.
 pub fn sign_in() -> Option<Jellyfin> {
-    parse(&std::fs::read_to_string(format!("{}/{FILE}", copy_dir())).ok()?)
+    chosen(crate::store::read(FILE).as_deref(), shared_text().as_deref())
+}
+
+/// The web Lumen's sign-in as last copied, whatever Lumen Native's own says.
+pub fn shared_sign_in() -> Option<Jellyfin> {
+    parse(&shared_text()?)
+}
+
+fn shared_text() -> Option<String> {
+    std::fs::read_to_string(format!("{}/{FILE}", copy_dir())).ok()
+}
+
+// ---------- Lumen Native's own sign-in (N1: Settings > Films & series) ----------
+//
+// Kept in Lumen's store as `jellyfin.json`, in the same shape as the web Lumen's file ({url, userId, token, deviceId, device?}), readable by
+// Lumen alone, with two more keys:
+// - `address`: the server address typed in Settings, kept while signed out (Quick Connect signs in there);
+// - `hideShared`: a fingerprint of the web Lumen's token that was signed out of here. Signing out here does not sign the web Lumen out (its
+//   session is its own), so its copy is set aside until it changes (the web signed in again) or Lumen Native signs in itself.
+// Precedence: Lumen Native's own sign-in, else the web Lumen's copy unless set aside. The device id is Lumen Native's own
+// (`lumen-native-…`), never the web's: a Jellyfin sign-in replaces the one before it on the same device, so sharing it would sign the
+// other app out.
+
+/// Which sign-in to use, from the text of Lumen Native's own file and of the web Lumen's copy.
+pub fn chosen(own: Option<&str>, shared: Option<&str>) -> Option<Jellyfin> {
+    if let Some(j) = own.and_then(parse) {
+        return Some(j);
+    }
+    let shared = shared.and_then(parse)?;
+    let hidden = own.and_then(|text| serde_json::from_str::<Value>(text).ok()).and_then(|v| v["hideShared"].as_str().map(str::to_string));
+    (hidden.as_deref() != Some(fingerprint(&shared.token).as_str())).then_some(shared)
+}
+
+/// A short mark of a token (FNV-1a), to know it again without keeping it.
+pub fn fingerprint(token: &str) -> String {
+    let hash = token.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+    format!("{hash:016x}")
+}
+
+/// Lumen Native's own file as a JSON object (empty when missing or odd).
+pub fn own_record() -> Value {
+    record_of(crate::store::read(FILE).as_deref())
+}
+
+pub fn record_of(text: Option<&str>) -> Value {
+    match text.and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+        Some(v) if v.is_object() => v,
+        _ => Value::Object(Default::default()),
+    }
+}
+
+/// Writes Lumen Native's own file, readable by Lumen alone (it holds a token). The token is never logged.
+pub fn write_own(record: &Value) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let written = crate::store::write(FILE, record.to_string().as_bytes());
+    let _ = std::fs::set_permissions(crate::store::path(FILE), std::fs::Permissions::from_mode(0o600));
+    written
+}
+
+/// The record once signed in: the sign-in in, any set-aside web copy forgotten.
+pub fn with_sign_in(mut record: Value, j: &Jellyfin) -> Value {
+    if let Some(map) = record.as_object_mut() {
+        map.insert("url".into(), j.url.clone().into());
+        map.insert("userId".into(), j.user_id.clone().into());
+        map.insert("token".into(), j.token.clone().into());
+        map.insert("deviceId".into(), j.device_id.clone().into());
+        map.insert("address".into(), j.url.clone().into());
+        map.remove("device");
+        map.remove("hideShared");
+    }
+    record
+}
+
+/// The record once signed out here: the own token gone (the device id and the address stay), the web Lumen's copy set aside.
+pub fn with_sign_out(mut record: Value, shared: Option<&Jellyfin>) -> Value {
+    if let Some(map) = record.as_object_mut() {
+        map.remove("userId");
+        map.remove("token");
+        match shared {
+            Some(s) => map.insert("hideShared".into(), fingerprint(&s.token).into()),
+            None => map.remove("hideShared"),
+        };
+    }
+    record
+}
+
+/// Lumen Native's own device id (made once, kept across sign-outs), and the record that keeps it.
+pub fn device_id_of(mut record: Value, seed: u64) -> (String, Value) {
+    let plain = |s: &str| !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    if let Some(id) = record["deviceId"].as_str().filter(|s| plain(s)) {
+        return (id.to_string(), record);
+    }
+    let id = format!("lumen-native-{}", &fingerprint(&seed.to_string())[..10]);
+    if let Some(map) = record.as_object_mut() {
+        map.insert("deviceId".into(), id.clone().into());
+    }
+    (id, record)
+}
+
+/// An address as typed, cleaned as the web's `cleanUrl`: http:// added when left out, a trailing slash dropped; none when it is not
+/// scheme, host and port.
+pub fn clean_url(typed: &str) -> Option<String> {
+    let typed = typed.trim();
+    let url = if typed.starts_with("http://") || typed.starts_with("https://") { typed.to_string() } else { format!("http://{typed}") };
+    let url = url.trim_end_matches('/').to_string();
+    let rest = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://"))?;
+    let (host, port) = rest.split_once(':').map_or((rest, None), |(h, p)| (h, Some(p)));
+    let host_ok = !host.is_empty() && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+    let port_ok = port.map_or(true, |p| (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()));
+    (host_ok && port_ok).then_some(url)
+}
+
+/// The header before there is a token: Lumen Native and its device.
+fn device_auth(device_id: &str) -> String {
+    format!(r#"MediaBrowser Client="{CLIENT}", Device="{DEVICE}", DeviceId="{device_id}", Version="{CLIENT_VERSION}""#)
+}
+
+fn ask_signed_out(cx: &Context, url: &str, device_id: &str, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
+    let auth = device_auth(device_id);
+    let text = body.map(Value::to_string);
+    let mut headers = vec![("Authorization", auth.as_str()), ("Accept", "application/json")];
+    if text.is_some() {
+        headers.push(("Content-Type", "application/json"));
+    }
+    let r = cx.http(method, &format!("{url}{path}"), &headers, text.as_deref().map(str::as_bytes)).map_err(|why| PluginError::with_code("network", why))?;
+    match r.status {
+        200..=299 => serde_json::from_slice(&r.body).map_err(|_| PluginError::with_code("upstream", "Jellyfin's answer is not JSON")),
+        401 | 403 => Err(PluginError::with_code("refused", "Jellyfin refused")),
+        404 => Err(PluginError::with_code("not-found", "Jellyfin does not know it")),
+        status => Err(PluginError::with_code("upstream", format!("Jellyfin answered {status}"))),
+    }
+}
+
+/// Starts a Quick Connect sign-in: the code to type in Jellyfin (avatar > Quick Connect) and the secret to wait on.
+pub fn quick_start(cx: &Context, url: &str, device_id: &str) -> Result<(String, String)> {
+    let v = ask_signed_out(cx, url, device_id, "POST", "/QuickConnect/Initiate", None)?;
+    let (code, secret) = (text(&v, "Code").unwrap_or_default(), text(&v, "Secret").unwrap_or_default());
+    let ok = |s: &str| !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric());
+    if ok(&code) && ok(&secret) {
+        Ok((code, secret))
+    } else {
+        Err(PluginError::with_code("upstream", "Jellyfin gave no Quick Connect code"))
+    }
+}
+
+/// The sign-in once the code was approved in Jellyfin, none while it has not been yet. A `not-found` error: the code ran out.
+pub fn quick_check(cx: &Context, url: &str, device_id: &str, secret: &str) -> Result<Option<Jellyfin>> {
+    let v = ask_signed_out(cx, url, device_id, "GET", &format!("/QuickConnect/Connect?secret={secret}"), None)?;
+    if v["Authenticated"].as_bool() != Some(true) {
+        return Ok(None);
+    }
+    let a = ask_signed_out(cx, url, device_id, "POST", "/Users/AuthenticateWithQuickConnect", Some(&serde_json::json!({"Secret": secret})))?;
+    let j = serde_json::json!({"url": url, "userId": a["User"]["Id"], "token": a["AccessToken"], "deviceId": device_id});
+    parse(&j.to_string()).map(Some).ok_or_else(|| PluginError::with_code("upstream", "Jellyfin's sign-in is odd"))
+}
+
+/// Ends a sign-in on the server (best effort: the server may be off).
+pub fn log_out(cx: &Context, j: &Jellyfin) -> Result<()> {
+    ask(cx, j, "POST", "/Sessions/Logout", None).map(|_| ())
 }
 
 /// Copies the web Lumen's sign-in again (on a start, and each time Lumen comes to the front). Nothing on a TV-less run (`on_its_own`).

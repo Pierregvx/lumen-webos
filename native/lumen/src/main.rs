@@ -33,6 +33,7 @@ mod root;
 mod saver;
 mod saver_mode;
 mod settings;
+mod settings_films;
 mod settings_options;
 mod settings_screen;
 mod settings_tv;

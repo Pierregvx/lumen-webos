@@ -52,7 +52,8 @@ pub enum Group {
     Media,
 }
 
-pub const GROUPS: [(Group, &str, &str); 12] = [
+pub const GROUPS: [(Group, &str, &str); 13] = [
+    (Group::Media, later("Films & series"), FILM),
     (Group::Home, later("Home Screen"), HOUSE),
     (Group::LiveTv, later("Live TV"), GUIDE),
     (Group::Wallpaper, later("Wallpaper"), PICTURE),
@@ -338,7 +339,8 @@ pub fn options(config: &Value, facts: &Facts) -> Vec<Opt> {
     if SHOW_SIDE_APPS {
         side_rows(&mut r, facts);
     }
-    r.action(FILMS_SETTINGS, Group::Media, t("Films & series…"), t("Jellyfin, Seerr, the picks server, Play in, For you and the seasons. They live in the web Lumen: this opens its Settings on that page.").into(), String::new());
+    crate::settings_films::push_rows(&mut r.out, config);
+    r.action(FILMS_SETTINGS, Group::Media, t("More in the web Lumen"), t("Seerr, the picks server and the new seasons are still set in the web Lumen: this opens its Settings on that page.").into(), String::new());
 
     let scripts = match facts.tv {
         _ if facts.busy == "tv-scripts" => t("Working"),
@@ -620,7 +622,8 @@ mod tests {
         assert_eq!(chosen(o, 0, &json!({}), &[]), Ok(vec![("resumePicture".into(), json!("off"))]));
         assert_eq!(find(&options(&json!({}), &facts(&immich, &[])), "resume-picture").value, "Normal");
         assert_eq!(find(&all, FILMS_SETTINGS).group, Group::Media);
-        assert!(GROUPS.iter().all(|g| g.0 != Group::Media), "a row of its own at the top, not a group");
+        assert_eq!(GROUPS[0].0, Group::Media, "Films & series: a page of its own, first under the tabs");
+        assert!(["jf-url", "jf-quick", "films-play-in", "films-bitrate", "films-for-you"].iter().all(|id| find(&all, id).group == Group::Media));
     }
 
     #[test]

@@ -246,6 +246,21 @@ opens). `src/layout.rs`: `fit`, `wrap` (spaces only break, so French no-break sp
 letter from its accent; N lines with "…"), `Layout` (widths and wraps kept, `draw_wrapped`), `label` (⚡ 🌙 🚫 🎬 📋 ⭐ ❌ become drawn marks,
 other emoji go). Widths come from `lumen_text_width` (shaping only). Test scene: `host-shot.sh out.png films-lab`.
 
+**N1 done (2026-11-30, branch `native/settings-films`).** `src/settings_films.rs`: Settings > Films & series is a page of its own (Group
+`Media`, first under the tabs): Jellyfin address, Quick Connect (code on the row and in a toast, asked every 2 s for 3 minutes, as the
+web), Sign out, Play in (Web Lumen / Lumen Native, default web; `plays_natively()`), Max bitrate (Auto, 120 to 10 Mb/s; `max_bitrate()`
+for `PlayAsk`), For you (the shared `aiRow`), each installed plugin's switch (`plugins.json`) and its `settings()` rows drawn
+generically (`plugin:<id>` and `plugin:<id>:<setting>`, as the web's `plugins/settings.ts`; `set` and `run` on the plugin's worker), and
+"More in the web Lumen" for what is not ported (Seerr, the picks server, new seasons). Play in and the bitrate are kept in the store's
+`films.json` (the web rewrites the shared settings with its own keys only). **The sign-in** (`jellyfin.rs`): Lumen Native's own goes in
+the store's `jellyfin.json` in the web file's shape (url, userId, token, deviceId; plus `address` and `hideShared`), mode 600, with its
+own device id `lumen-native-…` (a Jellyfin sign-in replaces the one before on the same device, so sharing the web's would sign it out).
+Precedence: the own sign-in, else the web Lumen's copy; Sign out here ends the own token on the server and sets the web's copy aside
+(a fingerprint of its token) until it changes or Lumen Native signs in, without signing the web Lumen out. Hooks: one call in
+`settings_options.rs` (`push_rows`) and the Media group in `GROUPS`; `settings_screen.rs` hands OK, a pick and a saved text to the page
+first. Text entry is the Settings keyboard (SDL text input to the LG keyboard is still unproven). Not done: user name and password
+sign-in (Quick Connect only), the plugin rows seen only in tests (the host shots have no plugin built in).
+
 **Order and parallel lots** (separate files, so several agents can work at once):
 - **Wave 1 (with the spike):**
   - agent A: spike 0, then P1;
