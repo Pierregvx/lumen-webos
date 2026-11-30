@@ -776,7 +776,7 @@ const FR_MORE: Record<string, string> = {
 	'Already requested': 'Déjà demandé', 'Wrong user name or password': 'Nom d\'utilisateur ou mot de passe incorrect',
 	'Quick Connect is off on this server, or it did not answer': 'Quick Connect est coupé sur ce serveur, ou il ne répond pas', 'The picks server did not answer': 'Le serveur de suggestions ne répond pas',
 	'Settings restored from the TV': 'Réglages retrouvés depuis la TV', 'Homebrew Channel not available, using the built-in app list': 'Homebrew Channel absent : liste d\'applications de base',
-	'Could not read the app list': 'Impossible de lire la liste des applications', 'Could not read the inputs': 'Impossible de lire les entrées',
+	'Could not read the app list': 'Impossible de lire la liste des applications', 'Could not read the inputs': 'Impossible de lire les entrées', 'Still checking the side apps': 'Vérification des applis annexes en cours',
 	'Couldn\'t start the screensaver (it needs the Homebrew Channel)': 'Impossible de lancer l\'écran de veille (il faut Homebrew Channel)',
 	'Set up Immich first, in Settings > Immich': 'Règle d\'abord Immich, dans Réglages > Immich', 'Keep at least one source': 'Garde au moins une source',
 	"Lumen Native has this. Change it in Lumen Native's Settings.": 'Réglé par Lumen Native : change-le dans les Réglages de Lumen Native.',

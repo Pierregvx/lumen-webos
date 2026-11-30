@@ -64,6 +64,7 @@ const GROUPS: {id: OptionGroup; label: string; glyph: GlyphName}[] = [
 	{id: 'region', label: 'Language and Region', glyph: 'globe'},
 	{id: 'tv', label: 'Home and Power', glyph: 'power'},
 	{id: 'privacy', label: 'Privacy', glyph: 'eye'},
+	// no Side apps tab: upstream's side apps would install its native builds over this fork's, which share their ids
 	{id: 'system', label: 'System', glyph: 'gear'},
 	// only when the build has a plugin (docs/plans/plugins.md)
 	{id: 'plugins', label: 'Plugins', glyph: 'grid'}
@@ -300,7 +301,8 @@ export function Settings ({tabs, wallpaper, options, active, onToggle, onReorder
 		if (tab) setMode(!reordering);
 	};
 
-	useOkPress({onPress, onLongPress}, active);
+	// a hold only does something on the grid pages (Apps, Sources, Channels): everything else acts on key down
+	useOkPress({onPress, onLongPress, canHold: () => !!tab}, active);
 
 	const handleKey = (key: NavKey): boolean => {
 		if (key === 'enter') return true;           // handled by useOkPress (press vs hold)

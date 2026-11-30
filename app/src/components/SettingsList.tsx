@@ -3,7 +3,7 @@ import {Glyph, type GlyphName} from './Glyph';
 import {rowWindow} from '../lib/windowedList';
 
 /** Which Settings page an option is listed on (Settings.tsx GROUPS). */
-export type OptionGroup = 'home' | 'livetv' | 'wallpaper' | 'screensaver' | 'brightness' | 'appearance' | 'photos' | 'media' | 'region' | 'tv' | 'privacy' | 'system' | 'plugins';
+export type OptionGroup = 'home' | 'livetv' | 'wallpaper' | 'screensaver' | 'brightness' | 'appearance' | 'photos' | 'media' | 'region' | 'tv' | 'privacy' | 'sideapps' | 'system' | 'plugins';
 
 export interface OptionItem {
 	id: string;

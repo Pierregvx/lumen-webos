@@ -16,12 +16,27 @@ seen unless something looks wrong.
 
 ## Where things stand (2026-11-08)
 
+- **2026-11-30: upstream's `main` (Lumen Native 3.1.0, web Lumen frozen at 2.2.1) is merged in** (branch `integration/sam-main`), so the
+  fork's history meets upstream's again. Upstream's Rust was the copy this fork imported on 2026-11-29, so `native/` keeps this fork's
+  version. Taken from upstream on the web side: the gear button through `watch.sh` and `gear.sh`, Control Center's All settings and its
+  `layout` (Lumen Quick Settings), the side apps in `watch.sh` (Lumen Overlay, the native screensaver over an app), steadier channel
+  reads, reads on return after 1.5 s; Print look is gone, as upstream. Kept as this fork has them: `home-setup.sh` (no `retire-web`, no
+  `saver-mount`: the web Lumen is never uninstalled), `deploy_native.sh` (uninstalls nothing), `build_native.sh` (plugins, packed with
+  `pack_ipk.py`), the web Lumen first in `ME`, and no Side apps page in the web Settings (upstream's would install its native builds over
+  this fork's). Upstream's own Verify items stay in its repository; the ones that now apply here are under Verify (merge of upstream).
+
 - Lumen 2.2.0 is the latest release, numbered for Lumen Guide (2.1.6 had it first). 2.1.5 brought branch `live-tv-preview` to `main`: the Guide's rail and placeholder shapes, the
   live preview (dev builds), the brightness per input, the Home stand-in fix, the Stadia script fixes, and Lumen Guide, the overlay
   over Live TV (`docs/plans/guide-overlay.md`). From 2.2.0 the release workflow builds Lumen Guide too and lists it
   in the Homebrew Channel beside Lumen. `watch.sh` does nothing for it when it is not installed.
 - Credits for the forks and projects this work drew on are in `README.md` (Credits) and `THIRD_PARTY_NOTICES.md`.
 - Pick up next: the Verify items below, then Lumen Guide's own (verify) list in `docs/plans/guide-overlay.md` (Status).
+- 2026-11-13, branch `live-tv-preview`: Lumen Screensaver is being moved into LG's screensaver's place (`docs/plans/side-apps.md`
+  section 4), all four steps built, on the TV as a dev build. The trials over Plex and the plan are in that file.
+- 2026-11-11, branch `live-tv-preview`: a third side app, Lumen Screensaver (the photos over the app you are in, so it resumes where you
+  left it), Settings > Side apps (turn each side app on or off, and update them), and a version of its own for each side app, set by the
+  release from whether its built files changed. Quick Settings and the screensaver join the release. Plan and status:
+  `docs/plans/side-apps.md`.
 
 ---
 
@@ -47,6 +62,11 @@ server made from the contract's examples, built in from the draft folder; not on
 ---
 
 ## Verify on the TV (built, not yet seen working)
+
+- [ ] Merge of upstream (2026-11-30, branch `integration/sam-main`) **(verify)**: the gear button opens Control Center in Lumen and Lumen
+      Quick Settings elsewhere when it is installed (`gear.sh`); Control Center's All settings opens LG's Settings; with Lumen Overlay or
+      the native screensaver installed, the screensaver comes up over the app and a key leaves the app where it was; the GUIDE key outside
+      Live TV still opens the web Lumen's Guide (`guide_lumen` in `watch.sh`); Home still opens the Lumen in `home-mount`.
 
 - [ ] Lumen Native in French (2026-11-30, branch `native/french`) **(verify)**: every label, description, choice, toast, the date
       ("mardi 24 novembre") and the weather are in French when the TV's menu language is French, or when the shared `language`
@@ -335,26 +355,20 @@ Add new items here, with the branch and what to check. Delete an item once Sam h
       its programmes shows blocks for the title, times, progress and Next, and the text fades in over them. In the Full guide (Lumen's
       and the overlay's) each row shows three blocks while the schedule loads, and the details at the top show blocks, not "No guide data".
 - [ ] Lumen Guide: the (verify) items at the end of `docs/plans/guide-overlay.md` (Status).
+- [ ] Lumen Quick Settings, the gear button's overlay (dev build, 2026-11-10): the (verify) items in `docs/plans/quick-settings.md`
+      (Status). In Lumen the gear opens Control Center; in other apps it opens Quick Settings over the picture.
 - [ ] The overlay guide survives GUIDE then LIST after the reboot (branch `live-tv-preview`). The keep list took effect at the
       2026-11-08 reboot; before it the memory manager closed the hidden guide (docs/plans/guide-overlay.md).
 - [ ] Home over Lumen no longer goes black (branch `live-tv-preview`, `tools/tv/home-setup.sh` stand-in, already on the TV). Press Home
       on the remote from Lumen's screensaver and from Lumen's home screen: Lumen comes back after a short black flash at most.
-- [ ] Stadia reconnect from the remote (branch `claude/stadia-controller-reconnect-iax0gd`, `tools/tv/stadia.sh`). In Moonlight, after a
-      drop or a reconnect: the Controller check alert says B on the controller dismisses it, OK on the remote reconnects. OK shows the
-      Stadia + Y alert at once, and Stadia + Y pairs it without waiting for the dead link to time out. Check `stadia.log` for "controller
-      reconnected on its own" (a drop that came back inside one 2 s poll) and "OK on the remote: re-pairing". Also whether Back on the
-      remote closes the alert. After a repair the check alert returns until a button press arrives; "Controller paired." shows then, not
-      before. In the log, "controller in the scan after Ns" should come only after Stadia + Y (a "no live scan entry ... pairing anyway"
-      line shows the scan guess was wrong).
-- Stadia bridge (`tools/tv/stadia-bridge.py`, uncommitted on `live-tv-preview`): works when LG's GATT client is fresh, fails after a
-  power-cycle because LG's `monitorCharacteristic` stops registering for notifications (`docs/research/spikes.md`, "Bridge built").
-  Cause found: a disconnect while a sign-up is live leaves LG's lower layer stale, and only a Bluetooth service restart has cleared it.
-  Sam dropped the bridge on 2026-11-06: it is unwired from the boot hook, the install list and the README, and parked in `tools/tv/`.
-  Next session: dig into the LG bug itself (where the HID host and the SIL keep their stale state, and whether anything short of a
-  Bluetooth restart clears it). The TV was off before cleanup, so on the TV: install the repo's `60-homehook` (it still starts the
-  bridge, which stays idle while `no-stadia-bridge` exists), then delete `stadia-bridge.py`, `no-stadia-bridge` and the jail node
-  `/var/palm/jail/com.limelight.webos/dev/hidraw1`. HCI snoop and the stack trace are still on (RAM, up to 20 MB each); they help the
-  next session, so turn them off (`bt_stack.conf.orig`) only when the Stadia work ends.
+- [ ] Stadia pairing popup (`tools/tv/stadia.sh`, rewritten 2026-11-08, on the TV). Each time Moonlight comes to the front, a popup asks
+      to pair. OK starts it, Back skips it. Hold Stadia + Y at any time after OK; it retries for 5 minutes and restarts the TV's Bluetooth
+      service after 3 failed tries. "Controller paired." shows once a button press arrives. To try again: Home, then Moonlight. First run
+      paired on try 7, right after a Bluetooth restart. The bridge and its files are gone from the TV. The script also copies the
+      controller's hidraw node into Moonlight's jail. Sam saw it work on 2026-11-08 (paired on try 1). Still to see: the Bluetooth
+      restart after 3 failed tries, and Back on the popup. Added 2026-11-13, on the TV: the popup also shows when the controller drops
+      and reconnects on its own while Moonlight is in front (the input device's instance number changes). Seen working the same night.
+      Then parked: the controller now pairs to the PC instead (docs/research/spikes.md, "Way round it"), and the script is off.
 
 - main, 2.1.3: switch-on follows Settings > Home and Power > When the TV turns on. With Lumen, a switch-on from standby still opens
   Lumen. With Last input, it leaves Live TV (or the last app) in front. Update the TV scripts from Settings first (issue 6).
@@ -536,7 +550,8 @@ In rough order of value:
   PlxNative does not have; that is a request to its author, not something this repo can add.
 - Same day: Profiles, and a kids mode with a PIN and allowed hours.
 - Native (GPU) version of Lumen. Reference: PlxNative (Rust, SDL2, OpenGL ES, webosbrew native NDK; GPL-3.0-or-later, so read for approach
-  only). If picked up again, start with a native Immich screensaver as a pilot rather than the whole launcher.
+  only). The pilot, a native screensaver, started 2026-11-24: `docs/plans/native-saver.md`.
+  The home screen's test app: `docs/plans/native-home.md`. The spec for the full rewrite: `docs/plans/native-rewrite.md`.
 - `content-visibility: auto` on off-screen rows: the lower rows are kept painted at opacity 0 on purpose, so showing them is a fade, not a
   first paint. Revisit only with a trace.
 

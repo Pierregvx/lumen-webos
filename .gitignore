@@ -14,3 +14,4 @@ build/
 app/private/
 # Lumen Native's plugins: a link to a private crate (native/lumen/src/plugins.rs, docs/plans/native-films.md)
 native/lumen/plugins
+.claude/worktrees/

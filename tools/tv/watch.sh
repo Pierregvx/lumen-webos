@@ -4,7 +4,7 @@
 #    come up, opens the launcher instead (polling, because luna-send buffers a subscription's output when it is piped). The launcher's own
 #    "LG Home" button touches /tmp/allow_lg_home first, so LG Home can still be opened on purpose (it then stays until you leave it).
 #  - After the TV wakes (power state back to Active, or a gap in this loop's once-a-second ticks, which means it was suspended) and after a boot:
-#    opens Lumen as soon as the screen is on, whatever the TV opened: every switch-on opens Lumen. resume.sh acts first, at "Prepare Resume";
+#    opens Lumen as soon as the screen is on, whatever the TV opened: every switch-on opens Lumen. An app opened by hand since the wake stays. resume.sh acts first, at "Prepare Resume";
 #    this is the fallback. During a wake the loop ticks every 0.5 s and retries each tick until Lumen has stayed in front for WAKE_SETTLE
 #    seconds, or WAKE_SECS have passed; after that, apps are left alone. Only while Settings > Home and Power opens Lumen at power-on
 #    (home-setup.sh power-on on leaves POWERON_SUM); also switched off by /var/lib/homehook/no-wake-launch.
@@ -16,6 +16,9 @@
 #  - Lumen Guide (the overlay, docs/plans/guide-overlay.md), when installed: while Live TV is in front, LIST and GUIDE open it (Input Hook binds),
 #    and it is started hidden as Live TV comes up, so the first LIST shows it at once. Elsewhere LIST is left to the app, GUIDE opens Lumen on
 #    its Guide, and the guide is closed to free its memory. Input Hook reloads keybinds.json by itself when it changes.
+#  - The gear button, when Lumen Quick Settings (the second overlay, docs/plans/quick-settings.md) is installed: bound to gear.sh, which
+#    opens Lumen's Control Center in Lumen and Quick Settings in other apps. Quick Settings is kept started hidden: it is started as the
+#    app in front changes and after each wake, if it is not open.
 #  - Keeps /var/lib/homehook/recent: the last eight apps that were in front (not Lumen, not LG Home), newest first, one id per line. Lumen reads
 #    it for its Recent row, so apps opened from anywhere show there.
 #  - When the TV's power state becomes "Screen Saver" and /var/lib/homehook/no-screensaver exists (the old Settings > Screensaver > Off; Lumen now removes it): ends LG's
@@ -23,13 +26,19 @@
 #  - When the TV's power state becomes "Screen Saver" and /var/lib/homehook/ambient-screensaver exists (Settings > Screensaver > Enabled):
 #    opens Lumen with {"view":"ambient"} (wallpaper pictures or Immich photos) and ends LG's screensaver. The video wallpaper, when on and in front, wins.
 #    Over another app, "from" names it, so a key that ends the screensaver goes back to that app rather than to Lumen's home screen.
+#    With Lumen Screensaver installed (the third overlay, docs/plans/side-apps.md), over another app it launches that instead: the photos come
+#    up over the app, which is left as it was. Lumen in front still gets Lumen's own.
+#  - Lumen Screensaver is native (docs/plans/native-saver.md) and its jail can neither call luna nor read /var/lib/homehook, so this does
+#    it for it: copies Lumen's settings and Immich server into config/ in each of its folders when they change (and tv.json, the TV's
+#    language and clock), lowers the backlight while its /tmp/lumen-saver-<uid>/showing flag is up, ends the TV's screensaver state if it
+#    stays after the flag goes, and in LG's place ends it over Lumen's own screensaver.
 #  - When the TV's power state becomes "Screen Saver" (LG's screensaver is not a foreground app, so the power state is what shows it) and
 #    /var/lib/homehook/frame-screensaver exists: opens Frame in screensaver mode, then ends LG's screensaver (turnOnScreen) so Frame is what shows.
 #  - Settings > Brightness: with /var/lib/homehook/backlight-schedule holding "HH:MM <backlight> on|off|keep" lines (Lumen writes it), sets the
 #    backlight and Eye Comfort when each part of the day starts, then leaves them, so a change by hand stays until the next one. Checked once a
 #    minute with the screen on, so a TV switched on later catches up. With a "ramp <minutes>" line, each part of the day starts at the last
-#    one's backlight and moves to its own a little each minute over that time. While Lumen's screensaver is up the backlight waits: the
-#    screensaver puts back the level for now when it ends, and this sets it again a minute later if not. The TV keeps a backlight per input
+#    one's backlight and moves to its own a little each minute over that time. While Lumen's screensaver (or Lumen Screensaver) is up the
+#    backlight waits: the level for now is put back when it ends, and this sets it again a minute later if not. The TV keeps a backlight per input
 #    (apps, Live TV, each HDMI), so the level is set again on the first switch to each input since it last changed.
 # Never spins: reacts only when the app changes, and at most once every 3 s. Does nothing if the app is not installed.
 # ME lists every Lumen build (the web Lumen, Lumen Native, dev). The wake, the preload, the screensaver and the GUIDE key open the one in
@@ -64,6 +73,20 @@ RECENT=$HH/recent
 BL_SCHEDULE=$HH/backlight-schedule
 PRELOADMGR=preload-manager.service
 GUIDE=com.samrenfrew.lumen.guide
+QUICK=com.samrenfrew.lumen.quick
+NATIVE_GUIDE=com.samrenfrew.lumen.native.guide
+NATIVE_QUICK=com.samrenfrew.lumen.native.quick
+SAVER=com.samrenfrew.lumen.native.saver
+OVERLAY=com.samrenfrew.lumen.native.overlay   # Lumen Overlay: the Guide, Quick Settings, the screensaver and the Dock in one app (docs/plans/one-overlay.md)
+HOMEKEY=/var/lib/homehook/home.sh
+OVERLAY_OFF=/var/lib/homehook/overlay   # overlay-<feature>-off switches off one of Lumen Overlay's features (home-setup.sh overlay)
+LGSAVER=com.webos.app.screensaver
+LGSAVER_DIR=/usr/palm/applications/$LGSAVER   # mounted over by home-setup.sh saver-mount on (Lumen Screensaver)
+SAVER_COPY=/var/lib/homehook/saver-app
+SAVER_BL=/tmp/lumen-saver-backlight   # the backlight before Lumen Screensaver lowered it, kept until it is put back
+LUMEN_CONFIG=/var/lib/homehook/lumen-config.json
+IMMICH_CONFIG=/var/lib/homehook/immich.json
+GEAR=/var/lib/homehook/gear.sh
 LIVETV=com.webos.app.livetv
 KEYBINDS="${KEYBINDS:-/home/root/.config/lginputhook/keybinds.json}"
 prev=""
@@ -72,6 +95,7 @@ last=0
 okhome=0
 ticks=0
 saverlast=0
+saverapp=""
 pwprev=""
 lastme=""
 pwlast=""
@@ -79,6 +103,7 @@ mesince=0
 launchpid=0
 tick=$(date +%s)
 wakeuntil=$((tick + 90))   # a boot counts as a wake; LG Home may take a while to come up
+wakefrom=0   # when the wake began, as YYYYMMDDHHMMSS in UTC; 0 for a boot, since the TV's log starts empty at each boot
 # a restart of the scripts (TV up over 5 minutes) is not a boot, so it leaves the app in front alone
 up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
 [ "${up:-0}" -gt 300 ] && wakeuntil=0
@@ -91,11 +116,32 @@ blinputs=""                # the inputs that have had that level (the TV keeps a
 eyeset=""                  # the schedule step whose Eye Comfort was last set
 eyeinputs=""               # the inputs that have had it
 blsoon=0                   # when to check the schedule again after a switch of app, so a new input gets the level
+QUICK_WAKE_SECS=8
+quickat=0                  # when to start Quick Settings hidden after a wake (standby closes it); 0 when done
+nshow=""                   # 1 while Lumen Screensaver's showing flag is up, 0 when not, empty before the first look
+nsover=0                   # 1 when the side app was already up as the TV started its screensaver
+nsgone=0                   # when its flag went, while the TV may still be in its screensaver state; 0 when not waiting
+tvdue=1                    # tv.json still to be written into Lumen Screensaver's folders
 # prints the Lumen build in front, if any
 me_in_front() {
   for id in $ME; do case "$1" in *'"appId":"'$id'"'*) echo "$id"; return 0 ;; esac; done
   return 1
 }
+# Lumen Guide, Quick Settings and Lumen Screensaver: Lumen Overlay when installed, launched with the mode for each; else the native side
+# apps (Lumen Native's) when installed, else the web ones. The native ones start in well under the web ones' cold open and close when put
+# away, so they are never started hidden.
+pick_side_apps() {
+  GUIDE=com.samrenfrew.lumen.guide; [ -d "$APPS/$NATIVE_GUIDE" ] && GUIDE=$NATIVE_GUIDE
+  QUICK=com.samrenfrew.lumen.quick; [ -d "$APPS/$NATIVE_QUICK" ] && QUICK=$NATIVE_QUICK
+  SAVER=com.samrenfrew.lumen.native.saver
+  if [ -d "$APPS/$OVERLAY" ]; then
+    GUIDE=$OVERLAY; QUICK=$OVERLAY; SAVER=$OVERLAY
+    [ -f "$OVERLAY_OFF-guide-off" ] && GUIDE=none
+    [ -f "$OVERLAY_OFF-quick-off" ] && QUICK=none
+    [ -f "$OVERLAY_OFF-saver-off" ] && SAVER=none
+  fi
+}
+
 # prints the Lumen build Home should open: the one home-mount names if installed (one file says which Lumen is Home, so a film in the web
 # Lumen does not make it the one a wake opens), else the last one in front if still installed, else the first installed one
 me_target() {
@@ -139,17 +185,18 @@ guide_lumen() {
 # rewrites the LIST (787) and GUIDE (362) binds for $1 = live (both open the guide, GUIDE on its Full guide) or away (GUIDE opens Lumen's Guide, LIST unbound), keeping
 # every other bind; the file is written only when it changes
 guide_binds() {
-  python3 - "$KEYBINDS" "$1" "$GUIDE" "$(guide_lumen)" <<'PY' 2>>"$LOG"
+  python3 - "$KEYBINDS" "$1" "$GUIDE" "$(guide_lumen)" "$OVERLAY" <<'PY' 2>>"$LOG"
 import json, sys
-path, mode, guide, lumen = sys.argv[1:5]
+path, mode, guide, lumen, overlay = sys.argv[1:6]
 try:
     with open(path) as f: binds = json.load(f)
 except Exception:
     binds = {}
 want = dict(binds)
 if mode == 'live':
-    want['787'] = {'action': 'launch', 'id': guide}
-    want['362'] = {'action': 'launch', 'id': guide, 'params': {'view': 'full'}}
+    asked = {'mode': 'guide'} if guide == overlay else {}
+    want['787'] = {'action': 'launch', 'id': guide, 'params': asked} if asked else {'action': 'launch', 'id': guide}
+    want['362'] = {'action': 'launch', 'id': guide, 'params': dict(asked, view='full')}
 else:
     want.pop('787', None)
     if lumen:
@@ -163,9 +210,11 @@ PY
 }
 # the app in front changed from $2 to $1: into Live TV, the binds for it and the guide started hidden; out of it, the other binds and the guide closed
 guide_follow() {
-  [ -d "$APPS/$GUIDE" ] || return
+  pick_side_apps
+  if [ ! -d "$APPS/$GUIDE" ]; then [ "$GUIDE" = none ] && guide_binds away; return; fi
   if [ "$1" = "$LIVETV" ]; then
     guide_binds live
+    case "$GUIDE" in "$NATIVE_GUIDE"|"$OVERLAY") return ;; esac
     ( r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$GUIDE\",\"params\":{\"hidden\":true}}" </dev/null 2>&1)
       echo "$(date +%T) guide: start hidden: $r" >> "$LOG" ) &
   elif [ "$2" = "$LIVETV" ] || [ -z "$2" ]; then
@@ -175,8 +224,137 @@ guide_follow() {
   fi
 }
 
+# the gear button (139): bound to gear.sh while Lumen Quick Settings is installed, and left to the TV when it is not. gear.sh asks which
+# app is in front at the press. (A bind rewritten as the app in front changed was stale for a few seconds, and the gear then opened
+# Lumen over the app.) Home (773) opens the installed Lumen build, and is left to the TV when none is: a bind naming an uninstalled
+# Lumen made Home do nothing. With Lumen Overlay installed, Home runs home.sh instead, which opens the Dock over other apps, unless
+# its Dock is switched off. Every other bind is kept; the file is written only when it changes.
+gear_bind() {
+  pick_side_apps
+  quick=""; [ -d "$APPS/$QUICK" ] && [ -f "$GEAR" ] && quick=$GEAR
+  homekey=""; [ -d "$APPS/$OVERLAY" ] && [ -f "$HOMEKEY" ] && [ ! -f "$OVERLAY_OFF-dock-off" ] && homekey=$HOMEKEY
+  python3 - "$KEYBINDS" "$quick" "$(me_target)" "$homekey" <<'PY' 2>>"$LOG"
+import json, os, sys
+path, gear, lumen, homekey = sys.argv[1:5]
+try:
+    with open(path) as f: binds = json.load(f)
+except Exception:
+    binds = {}
+want = dict(binds)
+if gear:
+    want['139'] = {'action': 'exec', 'command': 'sh ' + gear}
+else:
+    want.pop('139', None)
+if lumen and homekey:
+    want['773'] = {'action': 'exec', 'command': 'sh ' + homekey}
+elif lumen:
+    want['773'] = {'action': 'launch', 'id': lumen}
+else:
+    want.pop('773', None)
+if want != binds:
+    with open(path + '.tmp', 'w') as f: json.dump(want, f)
+    os.rename(path + '.tmp', path)
+PY
+}
+# starts Lumen Quick Settings hidden if it is installed and not open, so a gear press shows it at once; $1 names the reason in the log.
+# Called as the app in front changes (Lumen too), a while after the scripts start and after each wake.
+# true while Lumen Screensaver is LG's screensaver (home-setup.sh saver-mount on): the TV launches it, so there is nothing to hand over
+saver_mounted() {
+  [ -d "$SAVER_COPY" ] && [ "$(stat -c %d:%i "$LGSAVER_DIR" 2>/dev/null)" = "$(stat -c %d:%i "$SAVER_COPY" 2>/dev/null)" ]
+}
+# true while Lumen Screensaver (the overlay) is open
+saver_running() {
+  case "$(luna-send -n 1 luna://com.webos.applicationManager/running '{}' </dev/null 2>/dev/null)" in *'"id":"'$SAVER'"'*) return 0 ;; esac
+  return 1
+}
+# true while Lumen Screensaver is on screen: a /tmp/lumen-saver-<uid>/showing file holding the pid of a live process (no fork)
+ns_showing() {
+  for f in /tmp/lumen-saver-*/showing; do
+    [ -f "$f" ] || continue
+    nspid=""; read -r nspid 2>/dev/null < "$f"
+    case "$nspid" in ''|*[!0-9]*) continue ;; esac
+    [ -d "/proc/$nspid" ] && return 0
+  done
+  return 1
+}
+# Lumen's settings and Immich server into config/ of each native Lumen Screensaver folder (the copy in LG's place, the side app) when
+# either changed; the copy takes the source's mtime, so no fork while nothing changed. tv.json is written again after a copy.
+ns_config() {
+  copied=0
+  for d in "$SAVER_COPY" "$APPS/com.samrenfrew.lumen.native.saver" "$APPS/$OVERLAY"; do
+    [ -f "$d/lumen-saver" ] || [ -f "$d/lumen-overlay" ] || continue
+    for f in "$LUMEN_CONFIG" "$IMMICH_CONFIG"; do
+      c="$d/config/${f##*/}"
+      [ -f "$f" ] || continue
+      if [ ! -f "$c" ] || [ "$f" -nt "$c" ] || [ "$f" -ot "$c" ]; then
+        mkdir -p "$d/config" && cp "$f" "$c.tmp" && chmod 644 "$c.tmp" && touch -r "$f" "$c.tmp" && mv -f "$c.tmp" "$c"
+        copied=1
+        echo "$(date +%T) screensaver: ${f##*/} copied to $d" >> "$LOG"
+      fi
+    done
+  done
+  [ "$copied" = 1 ] && tvdue=1 && ns_tvjson && tvdue=0
+}
+# tv.json in each native Lumen Screensaver folder: the TV's menu language and its 12/24-hour clock; false when none was written
+ns_tvjson() {
+  dirs=""
+  for d in "$SAVER_COPY" "$APPS/com.samrenfrew.lumen.native.saver" "$APPS/$OVERLAY"; do { [ -f "$d/lumen-saver" ] || [ -f "$d/lumen-overlay" ]; } && dirs="$dirs $d"; done
+  [ -n "$dirs" ] || return 1
+  loc=$(luna-send -n 1 luna://com.webos.settingsservice/getSystemSettings '{"keys":["localeInfo"]}' </dev/null 2>/dev/null | sed -n 's/.*"UI": *"\([A-Za-z0-9-]*\)".*/\1/p')
+  hh=$(luna-send -n 1 luna://com.webos.service.systemservice/getPreferences '{"keys":["timeFormat"]}' </dev/null 2>/dev/null | sed -n 's/.*"timeFormat": *"HH\([0-9]*\)".*/\1/p')
+  case "$hh" in 12|24) ;; *) return 1 ;; esac
+  [ -n "$loc" ] || return 1
+  for d in $dirs; do
+    mkdir -p "$d/config" && printf '{"locale":"%s","clock":"%sh"}\n' "$loc" "$hh" > "$d/config/tv.json.tmp" && chmod 644 "$d/config/tv.json.tmp" && mv -f "$d/config/tv.json.tmp" "$d/config/tv.json"
+  done
+  echo "$(date +%T) screensaver: tv.json $loc ${hh}h" >> "$LOG"
+}
+# Settings > Screensaver > Brightness for Lumen Screensaver, as dimForScreensaver in Lumen: lowers the backlight (never raises it) and
+# keeps the level it had in SAVER_BL, which outlives a restart of this script, until it is put back
+ns_dim() {
+  case "$(sed -n 's/.*"ambientBrightness": *"\([a-z]*\)".*/\1/p' "$LUMEN_CONFIG" 2>/dev/null)" in tv) return ;; low) want=10 ;; *) want=30 ;; esac
+  r=$(luna-send -n 1 luna://com.webos.settingsservice/getSystemSettings '{"category":"picture","keys":["backlight"]}' </dev/null 2>/dev/null)
+  before=$(printf '%s' "$r" | sed -n 's/.*"backlight": *"\([0-9]\{1,3\}\)".*/\1/p')
+  [ -n "$before" ] && [ "$before" -gt "$want" ] || return
+  [ -f "$SAVER_BL" ] || echo "$before" > "$SAVER_BL"
+  luna-send -n 1 luna://com.webos.settingsservice/setSystemSettings "{\"category\":\"picture\",\"settings\":{\"backlight\":\"$want\"}}" </dev/null >/dev/null 2>&1
+  echo "$(date +%T) screensaver: backlight $before -> $want" >> "$LOG"
+}
+# puts back the backlight Lumen Screensaver lowered, as restoreBacklight: the schedule's level for now, else the one it had
+ns_restore() {
+  saved=""; read -r saved 2>/dev/null < "$SAVER_BL"
+  lv=$saved
+  blnow=$(bl_step) && set -- $blnow && [ "$4" -le 100 ] && lv=$4
+  rm -f "$SAVER_BL"
+  case "$lv" in ''|*[!0-9]*) return ;; esac
+  luna-send -n 1 luna://com.webos.settingsservice/setSystemSettings "{\"category\":\"picture\",\"settings\":{\"backlight\":\"$lv\"}}" </dev/null >/dev/null 2>&1
+  echo "$(date +%T) screensaver: backlight back to $lv (had $saved)" >> "$LOG"
+}
+
+quick_start() {
+  pick_side_apps
+  [ -d "$APPS/$QUICK" ] || return
+  case "$QUICK" in "$NATIVE_QUICK"|"$OVERLAY") return ;; esac
+  run=$(luna-send -n 1 luna://com.webos.applicationManager/running '{}' </dev/null 2>/dev/null)
+  case "$run" in *'"id":"'$QUICK'"'*) return ;; esac
+  ( r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$QUICK\",\"params\":{\"hidden\":true}}" </dev/null 2>&1)
+    echo "$(date +%T) quick settings: start hidden ($1): $r" >> "$LOG" ) &
+}
+
 # with power-on set to last input, a switch-on leaves the TV's own app in front
 wake_wanted () { [ ! -f "$NOWAKE_FLAG" ] && [ -f "$POWERON_SUM" ]; }
+# true if app $1 was opened by hand since the wake began: the TV's log has a launch of it that the TV's own last-input restore did not make.
+# One of LG's own apps counts only when Lumen opened it, since the TV opens those by itself too.
+opened_by_hand() {
+  [ -n "$1" ] || return 1
+  line=$(grep "NL_APP_LAUNCH_BEGIN {\"app_id\":\"$1\"" /var/log/messages 2>/dev/null | grep -v '"mode":"last_input"' | tail -n 1)
+  [ -n "$line" ] || return 1
+  at=$(printf '%s' "$line" | cut -c1-19 | tr -dc 0-9)
+  [ "${at:-0}" -ge "$wakefrom" ] || return 1
+  case "$1" in com.webos.*|com.lge.*) ;; *) return 0 ;; esac
+  for id in $ME; do case "$line" in *'"caller_id":"'$id'"'*) return 0 ;; esac; done
+  return 1
+}
 # opens Lumen without waiting (a launch can take seconds right after a wake), unless the last one is still in flight; $1 is the app in front
 wake_open() {
   [ "$launchpid" -gt 0 ] && [ -d "/proc/$launchpid" ] && return
@@ -235,7 +413,7 @@ bl_apply() {
   inp=$(bl_input)
   case " $blinputs " in
     *" $inp "*) ;;
-    *) if [ ! -f "$AMBIENT_ON" ]; then
+    *) if [ ! -f "$AMBIENT_ON" ] && [ "$nshow" != 1 ]; then
          luna-send -n 1 luna://com.webos.settingsservice/setSystemSettings "{\"category\":\"picture\",\"settings\":{\"backlight\":\"$4\"}}" </dev/null >/dev/null 2>&1
          blinputs="$blinputs $inp"
          echo "$(date +%T) brightness: backlight $4 on $inp (from $1)" >> "$LOG"
@@ -251,6 +429,50 @@ bl_apply() {
   esac
 }
 
+MEMLOG=/var/lib/homehook/mem.log
+memboot=0
+mem_log() {
+  st=$(luna-send -n 1 luna://com.webos.memorymanager/getCurrentMemState '{}' </dev/null 2>/dev/null)
+  lvl=$(printf '%s' "$st" | sed -n 's/.*"currentLevel":"\([^"]*\)".*/\1/p')
+  use=$(printf '%s' "$st" | sed -n 's/.*"usable":\([0-9]*\).*/\1/p')
+  mem=$(awk '/^MemAvailable/{a=$2} /^SwapTotal/{t=$2} /^SwapFree/{f=$2} END{printf "avail=%d swap=%d", a/1024, (t-f)/1024}' /proc/meminfo)
+  apps=$(luna-send -n 1 luna://com.webos.applicationManager/running '{}' </dev/null 2>/dev/null | tr '{' '\n' | sed -n 's/.*"id":"\([^"]*\)".*"processid":"\([0-9]*\)".*/\1 \2/p' |
+    while read -r id pid; do
+      awk -v id="$id" '/^VmRSS/{r=$2} /^VmSwap/{s=$2} END{printf " %s=%d+%d", id, r/1024, s/1024}' /proc/$pid/status 2>/dev/null
+    done)
+  why=""
+  if [ "$memboot" -eq 0 ]; then
+    memboot=1
+    memup=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+    [ "${memup:-0}" -lt 900 ] && why=" boot: $(grep -oE '"PowerOnReason":"[^"]*"|"power_off_history":"[^"]*"' /var/log/messages 2>/dev/null | head -2 | tr '\n' ' ')"
+  fi
+  echo "$(date '+%F %T') level=$lvl usable=$use $mem load=$(cut -d' ' -f1 /proc/loadavg) |$apps$why" >> "$MEMLOG"
+  [ "$(wc -l < "$MEMLOG")" -gt 4000 ] && tail -n 3000 "$MEMLOG" > "$MEMLOG.tmp" && mv "$MEMLOG.tmp" "$MEMLOG"
+}
+
+# Hyperion: on 2026-11-25 hyperiond hung at boot without opening its ports, so the LEDs stayed dark until it was killed and its loader started
+# it again. Once a minute: the same hyperiond pid twice with nothing listening on 19400 is a hang, so kill it and let the loader restart it.
+HYP_PORT=4BC8
+hypstuck=""
+hyperion_check() {
+  hpid=""
+  for p in /proc/[0-9]*; do
+    read -r c < "$p/comm" 2>/dev/null || continue
+    [ "$c" = hyperiond ] && { hpid=${p#/proc/}; break; }
+  done
+  if [ -z "$hpid" ] || awk -v port=":$HYP_PORT" '$4 == "0A" && substr($2, length($2) - 4) == port { f = 1 } END { exit !f }' /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+    hypstuck=""
+    return
+  fi
+  if [ "$hypstuck" = "$hpid" ]; then
+    kill "$hpid" 2>/dev/null; sleep 2; kill -9 "$hpid" 2>/dev/null
+    echo "$(date '+%F %T') hyperion: hyperiond $hpid not listening for a minute, killed so its loader restarts it" | tee -a /tmp/homehook.log >> "$MEMLOG"
+    hypstuck=""
+  else
+    hypstuck=$hpid
+  fi
+}
+
 stop_preload
 while true; do
   # wake: the power state goes back to Active from standby or off (not from the screensaver), or the loop missed its ticks (suspended)
@@ -264,16 +486,19 @@ while true; do
   if [ "$pwstate" = Active ] && [ -n "$pwlast" ] && [ "$pwlast" != Active ] && [ "$pwlast" != "Screen Saver" ]; then woke=1; fi
   [ -n "$pwstate" ] && pwlast=$pwstate
   if [ "$woke" -eq 1 ]; then
-    wakeuntil=$((now + WAKE_SECS)); last=0
+    wakeuntil=$((now + WAKE_SECS)); last=0; wakefrom=$(date -u +%Y%m%d%H%M%S)
+    quickat=$((now + QUICK_WAKE_SECS))
     echo "$(date +%T) wake (gap ${gap}s, power $pwstate)" >> "$LOG"
     # before the foreground query: right after a wake each query can take seconds
     wake_wanted && [ "$pwstate" = Active ] && wake_open ""
     stop_preload
   fi
+  pick_side_apps
   out=$(luna-send -n 1 luna://com.webos.applicationManager/getForegroundAppInfo '{}' </dev/null 2>/dev/null)
   front=$(me_in_front "$out") && lastme=$front
   app=$(printf '%s' "$out" | sed -n 's/.*"appId":"\([^"]*\)".*/\1/p')
-  if [ -n "$app" ] && [ "$app" != "$prevapp" ]; then guide_follow "$app" "$prevapp"; prevapp=$app; note_recent "$app"; blsoon=$((now + 3)); fi
+  if [ -n "$app" ] && [ "$app" != "$prevapp" ]; then guide_follow "$app" "$prevapp"; gear_bind; quick_start "$app in front"; prevapp=$app; note_recent "$app"; blsoon=$((now + 3)); fi
+  if [ "$quickat" -gt 0 ] && [ "$now" -ge "$quickat" ]; then quickat=0; [ "$pwstate" = Active ] && quick_start "after a wake"; fi
   # wake: Lumen in front as soon as the screen is on, whatever the TV opened
   if [ -n "$front" ]; then [ "$mesince" -eq 0 ] && mesince=$now; else mesince=0; fi
   if [ "$now" -lt "$wakeuntil" ] && wake_wanted && [ "$pwstate" = Active ]; then
@@ -282,7 +507,10 @@ while true; do
       [ $((now - mesince)) -ge "$WAKE_SETTLE" ] && wakeuntil=0
     elif [ "$app" != "$LGHOME" ] || ! grep -q " $APPS_HOME " /proc/mounts; then
       # LG Home's id is the stand-in while the takeover is mounted, and the stand-in opens Lumen itself
-      wake_open "$app"
+      if opened_by_hand "$app"; then
+        wakeuntil=0
+        echo "$(date +%T) wake: $app was opened by hand, left in front" >> "$LOG"
+      else wake_open "$app"; fi
     fi
   fi
   case "$out" in
@@ -307,6 +535,26 @@ while true; do
       ;;
     *) prev="other" ;;
   esac
+  # Lumen Screensaver (native): its settings follow Lumen's; the backlight is lowered while it shows and put back after; a TV left in its
+  # screensaver state after it went is ended (the app cannot call luna)
+  ns_config
+  [ "$tvdue" = 1 ] && [ $((ticks % 30)) -eq 2 ] && ns_tvjson && tvdue=0
+  if ns_showing; then
+    if [ "$nshow" != 1 ]; then nsgone=0; echo "$(date +%T) screensaver: Lumen Screensaver up over ${app:-nothing}" >> "$LOG"; ns_dim; fi
+    nshow=1
+  else
+    if [ "$nshow" = 1 ]; then nsgone=$now; echo "$(date +%T) screensaver: Lumen Screensaver gone" >> "$LOG"; fi
+    nshow=0
+    if [ -f "$SAVER_BL" ]; then case "$pwstate" in Active|"Screen Saver") ns_restore ;; esac; fi
+  fi
+  if [ "$nsgone" -gt 0 ]; then
+    if [ "$pwstate" != "Screen Saver" ]; then nsgone=0
+    elif [ $((now - nsgone)) -ge 2 ]; then
+      nsgone=0
+      luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1
+      echo "$(date +%T) screensaver: ended, the TV stayed in its screensaver state after Lumen Screensaver went" >> "$LOG"
+    fi
+  fi
   # video wallpaper on and the launcher in front: no screensaver, LG's is ended as soon as it starts
   vid=0
   if [ -f "$VIDEO_FLAG" ] && [ -n "$front" ]; then vid=1; fi
@@ -318,20 +566,60 @@ while true; do
     case "$pw" in
       *'"Screen Saver"'*) luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1; echo "$(date +%T) ended screensaver (video wallpaper)" >> "$LOG" ;;
     esac
+  elif [ -f "$AMBIENT_FLAG" ] && saver_mounted; then
+    # Lumen Screensaver is LG's screensaver: the TV opens it on its own timer (docs/plans/side-apps.md section 4). Over Lumen's own, or
+    # over the side app that Lumen or Quick Settings opened, it waits without drawing, and this ends it. A guard too: if the app it came up over leaves the front while it is up (the 2026-11-13
+    # hang), it is ended.
+    case "$pw" in
+      *'"Screen Saver"'*)
+        if [ "$pwprev" != "saver" ]; then nsover=0; saver_running && nsover=1; fi
+        if [ "$nsover" = 1 ] || { [ -f "$AMBIENT_ON" ] && [ -n "$front" ]; }; then
+          pwprev="saver"
+          if [ $((now - saverlast)) -ge 3 ]; then
+            saverlast=$now
+            luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1
+            sleep 1
+            how="the TV closed it"
+            case "$(luna-send -n 1 luna://com.webos.applicationManager/running '{}' </dev/null 2>/dev/null)" in
+              *'"id":"'$LGSAVER'"'*) how="closed: $(luna-send -n 1 luna://com.webos.applicationManager/closeByAppId "{\"id\":\"$LGSAVER\"}" </dev/null 2>&1)" ;;
+            esac
+            echo "$(date +%T) screensaver: Lumen Screensaver (in LG's place) ended over the one already up, $how" >> "$LOG"
+          fi
+        elif [ "$pwprev" != "saver" ]; then
+          saverapp=$app
+          echo "$(date +%T) screensaver: Lumen Screensaver (in LG's place) over ${app:-nothing}" >> "$LOG"
+        elif [ -n "$saverapp" ] && [ "$app" != "$saverapp" ]; then
+          luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1
+          echo "$(date +%T) screensaver: ended, $saverapp left the front (now ${app:-nothing})" >> "$LOG"
+          saverapp=""
+        fi
+        pwprev="saver"
+        ;;
+      *) pwprev="other"; saverapp="" ;;
+    esac
   elif [ -f "$AMBIENT_FLAG" ] && target=$(me_target); then
     # Lumen's ambient screen (your photos) instead of LG's screensaver. While it is up, LG's screensaver still starts after its timer (nothing
     # is pressed), so it is only ended, not answered by opening Lumen again.
     case "$pw" in
       *'"Screen Saver"'*)
-        if [ -n "$front" ] && [ -f "$AMBIENT_ON" ]; then
+        if [ "$nshow" = 1 ] || { [ -f "$AMBIENT_ON" ] && { [ -n "$front" ] || saver_running; }; }; then
           luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1
         elif [ "$pwprev" != "saver" ] && [ $((now - saverlast)) -ge 5 ]; then
           saverlast=$now
           # the app it came up over, so a key that ends the screensaver goes back to it (plain app ids only; not Lumen, LG Home or Frame)
           from=""
           case "$app" in ''|$LGHOME|$FRAME) ;; *) [ -z "$front" ] && printf '%s' "$app" | grep -qE '^[A-Za-z0-9._-]+$' && from=",\"from\":\"$app\"" ;; esac
-          r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$target\",\"params\":{\"view\":\"ambient\"$from}}" </dev/null 2>&1)
-          echo "$(date +%T) screensaver: ambient ($target) over ${app:-nothing}: $r" >> "$LOG"
+          if [ -d "$APPS/$SAVER" ] && { [ -n "$from" ] || [ -n "$front" ]; }; then
+            # over the app (or Lumen), as an overlay: the app stays the card in front, so it is where you left it after a key. The TV
+            # leaves its screensaver state first, as Hyperion stops while the TV is in it
+            who=$SAVER
+            luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1
+            r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$SAVER\",\"params\":{\"mode\":\"saver\"$from}}" </dev/null 2>&1)
+          else
+            who=$target
+            r=$(luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$target\",\"params\":{\"view\":\"ambient\"$from}}" </dev/null 2>&1)
+          fi
+          echo "$(date +%T) screensaver: ambient ($who) over ${app:-nothing}: $r" >> "$LOG"
           sleep 1
           luna-send -n 1 luna://com.webos.service.tvpower/power/turnOnScreen '{}' </dev/null >/dev/null 2>&1
         fi
@@ -382,6 +670,8 @@ while true; do
   # keep the extra blocked names (hosts-extra, and Settings > Privacy's list) in /etc/hosts (about every 30 s; the dashboard rewrites the table at boot)
   ticks=$((ticks + 1))
   [ $((ticks % 30)) -eq 0 ] && stop_preload
+  [ $((ticks % 60)) -eq 5 ] && mem_log
+  [ $((ticks % 60)) -eq 35 ] && hyperion_check
   if [ $((ticks % 30)) -eq 1 ] && { [ -f "$EXTRA" ] || [ -f "$PRIVACY_HOSTS" ]; }; then
     # only "0.0.0.0 <name>" or ":: <name>" lines are ever copied, so a stray line in a file cannot point a name somewhere real
     # one pass: the lines not yet in the table (two greps, not one per line: the privacy list is about 180 lines)

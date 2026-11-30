@@ -6,7 +6,7 @@ import {airLine, lastHome, playSpeaker, readHome, setPlugs, setSpeakerVolume, ty
 import {shareRecoServer} from '../lib/recos';
 import {PICTURE_LABEL, PICTURE_MODES, SOUND_LABEL, SOUND_MODES, setSoundMode, readBacklight, readControls, setBacklight, setEyeComfort, restartTv, screenOff, setPictureMode, type Controls} from '../lib/tvcontrols';
 
-export type CenterAction = 'lg-home' | 'art';
+export type CenterAction = 'lg-home' | 'art' | 'settings';
 
 interface Props {
 	onClose: () => void;
@@ -19,25 +19,31 @@ interface Props {
 	clockFormat: string;
 	onDarkMode: (mode: string) => void;
 	onClockFormat: (format: string) => void;
+	/** the controls to show; Lumen's own when left out (Lumen Quick Settings passes a shorter one) */
+	layout?: ControlLayout;
+	/** Up past the top row; closes the panel when left out */
+	onCloseUp?: () => void;
 }
 
-type CellId = 'sound' | 'picture' | 'art' | 'home' | 'screenoff' | 'restart' | 'backlight' | 'eye' | 'dark' | 'clock' | 'lights' | 'speaker' | 'play';
+export type CellId = 'sound' | 'picture' | 'art' | 'home' | 'settings' | 'screenoff' | 'restart' | 'backlight' | 'eye' | 'dark' | 'clock' | 'lights' | 'speaker' | 'play';
+export type ControlLayout = {id: CellId; span: number}[][];
 /** the tiles that open a list of choices in place of the grid, as tvOS does for Sleep Timer */
 type MenuCell = 'sound' | 'picture' | 'dark' | 'clock';
 const MENU_CELLS: CellId[] = ['sound', 'picture', 'dark', 'clock'];
 const MENU_GLYPH: Record<MenuCell, GlyphName> = {sound: 'speaker', picture: 'picture', dark: 'screensaver', clock: 'timer'};
 
-type Grid = {id: CellId; span: number}[][];
+type Grid = ControlLayout;
 /** The layout, like the tvOS Control Center: a grid four squares wide, where a tile spans two squares and the backlight bar three. */
 const GRID: Grid = [
 	[{id: 'sound', span: 2}, {id: 'picture', span: 2}],
 	[{id: 'dark', span: 2}, {id: 'clock', span: 2}],
-	[{id: 'art', span: 1}, {id: 'home', span: 1}, {id: 'screenoff', span: 1}, {id: 'restart', span: 1}],
+	[{id: 'art', span: 1}, {id: 'home', span: 1}, {id: 'screenoff', span: 1}, {id: 'settings', span: 1}],
 	[{id: 'backlight', span: 3}, {id: 'eye', span: 1}]
 ];
 /** the Home Assistant row, shown when the picks server has Home Assistant (lib/home.ts): the living-room plugs, the speaker's volume, play */
 const HOME_ROW = [{id: 'lights' as CellId, span: 1}, {id: 'speaker' as CellId, span: 2}, {id: 'play' as CellId, span: 1}];
-const gridFor = (h: Home | null): Grid => (h ? GRID.concat([HOME_ROW.filter((c) => h.speaker || c.id === 'lights')]) : GRID);
+/** the layout asked for (Lumen's own, or Lumen Quick Settings' shorter one), with the Home row under it when the picks server answers */
+const gridFor = (h: Home | null, base: Grid): Grid => (h ? base.concat([HOME_ROW.filter((c) => h.speaker || c.id === 'lights')]) : base);
 
 /** The cell in a row that covers grid column x (0 to 3), and the column it starts at. */
 const cellAt = (grid: Grid, row: number, x: number) => {
@@ -117,12 +123,13 @@ export function growFrom (panel: HTMLElement | null, key: string, ms = 260): voi
 /** Control Center (opened from the round button top right): sound, picture mode, appearance, clock, the screensaver (Lumen's), LG Home, screen off,
  *  restart, backlight and Eye Comfort, then Home Assistant when it is set up: the living-room lights, the speaker's volume and play, the air. Volume is left to the remote's own buttons. Arrows move between controls, OK presses one, Left/Right on
  *  the backlight bar change it, Back closes, and Down twice on the bottom row closes and goes to the glass bar. */
-export function ControlCenter ({onClose, onCloseDown, onError, onAction, darkMode, clockFormat, onDarkMode, onClockFormat}: Props) {
+export function ControlCenter ({onClose, onCloseDown, onError, onAction, darkMode, clockFormat, onDarkMode, onClockFormat, layout, onCloseUp}: Props) {
+	const rows = layout || GRID;
 	const outer = useRef({darkMode, clockFormat, onDarkMode, onClockFormat});
 	outer.current = {darkMode, clockFormat, onDarkMode, onClockFormat};
 	const [values, setValues] = useState<Controls>(lastValues);
 	const [home, setHome] = useState<Home | null>(lastHome);
-	const grid = gridFor(home);
+	const grid = gridFor(home, rows);
 	useEffect(() => { lastValues = values; }, [values]);
 	// x is the grid column the remote is on, kept when moving up and down, so Down from Restart lands on Eye Comfort
 	const [pos, setPos] = useState({row: 0, x: 0});
@@ -221,6 +228,7 @@ export function ControlCenter ({onClose, onCloseDown, onError, onAction, darkMod
 		}
 		else if (cell === 'art') onAction('art');
 		else if (cell === 'home') onAction('lg-home');
+		else if (cell === 'settings') onAction('settings');
 		else if (cell === 'screenoff') { onClose(); screenOff().catch(() => onError("Couldn't turn the screen off (it needs the Homebrew Channel)")); }
 		else if (cell === 'restart') {
 			if (!state.current.confirm) { setConfirm(true); return; }
@@ -398,7 +406,7 @@ export function ControlCenter ({onClose, onCloseDown, onError, onAction, darkMod
 			const j = clamp(i + (key === 'left' ? -1 : 1), 0, g[row].length - 1);
 			if (j !== i) move(row, startOf(g, row, j));
 		}
-		else if (key === 'up' && p.row === 0) onClose();   // Up past the top row closes, back to the top buttons
+		else if (key === 'up' && p.row === 0) (onCloseUp || onClose)();   // Up past the top row closes, back to the top buttons
 		else if (key === 'down' && row === g.length - 1) {
 			// someone heading for the glass bar may not see the panel is open, so a second Down here soon after the first takes them there
 			const now = Date.now();
@@ -443,7 +451,7 @@ export function ControlCenter ({onClose, onCloseDown, onError, onAction, darkMod
 	};
 	// icon-only circles, as on tvOS; the focused one is named in the caption under the panel
 	const CIRCLES: {cell: CellId; glyph: GlyphName; label: string}[] = [
-		{cell: 'home', glyph: 'house', label: 'LG Home'}, {cell: 'art', glyph: 'image', label: 'Screensaver'},
+		{cell: 'home', glyph: 'house', label: 'LG Home'}, {cell: 'settings', glyph: 'gear', label: 'All settings'}, {cell: 'art', glyph: 'image', label: 'Screensaver'},
 		{cell: 'screenoff', glyph: 'power', label: 'Screen off'}, {cell: 'restart', glyph: 'restart', label: 'Restart'},
 		{cell: 'eye', glyph: 'eye', label: 'Eye Comfort'}, {cell: 'lights', glyph: 'lamp', label: 'Living room lights'}, {cell: 'play', glyph: 'play', label: ''}
 	];
@@ -462,31 +470,28 @@ export function ControlCenter ({onClose, onCloseDown, onError, onAction, darkMod
 	// the backlight label, drawn twice: light over the glass, dark over the filled part, so it reads at any level
 	const sliderText = <div class="cc__slidertext"><Glyph name="sun" /><span>{tr('Backlight')}</span><span class="cc__num">{values.backlight}</span></div>;
 
+	const slider = (
+		<div
+			key="backlight"
+			class={`cc__mod cc__slider${current === 'backlight' ? ' cc__mod--focused' : ''}`}
+			onMouseEnter={focus('backlight')}
+			onClick={(e: MouseEvent) => { if (state.current.phase !== 'grid') return; const box = (e.currentTarget as HTMLElement).getBoundingClientRect(); backlight(Math.round(((e.clientX - box.left) / box.width) * 100)); }}
+		>
+			{sliderText}
+			<div class="cc__fill" style={`width:${values.backlight}%`}>{sliderText}</div>
+		</div>
+	);
+
 	return (
 		<>
 			<div class="panel-backdrop panel-backdrop--clear panel-backdrop--cc" onClick={onClose} />
 			<div class="panel panel--cc" ref={panel}>
 				<div ref={gridEl} class="cc__grid">
-				<div class="cc__row">
-					{wide('sound')}
-					{wide('picture')}
-				</div>
-				<div class="cc__row">
-					{wide('dark')}
-					{wide('clock')}
-				</div>
-				<div class="cc__row">{circle('art')}{circle('home')}{circle('screenoff')}{circle('restart')}</div>
-				<div class="cc__row">
-					<div
-						class={`cc__mod cc__slider${current === 'backlight' ? ' cc__mod--focused' : ''}`}
-						onMouseEnter={focus('backlight')}
-						onClick={(e: MouseEvent) => { if (state.current.phase !== 'grid') return; const box = (e.currentTarget as HTMLElement).getBoundingClientRect(); backlight(Math.round(((e.clientX - box.left) / box.width) * 100)); }}
-					>
-						{sliderText}
-						<div class="cc__fill" style={`width:${values.backlight}%`}>{sliderText}</div>
+				{rows.map((row, r) => (
+					<div key={r} class="cc__row">
+						{row.map(({id}) => (MENU_CELLS.indexOf(id) >= 0 ? wide(id as MenuCell) : id === 'backlight' ? slider : circle(id, id === 'eye' && values.eyeComfort)))}
 					</div>
-					{circle('eye', values.eyeComfort)}
-				</div>
+				))}
 				{home && (
 					<div class="cc__row">
 						{circle('lights', home.plugs.on > 0)}

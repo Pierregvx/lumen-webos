@@ -13,7 +13,7 @@ import {BUILTIN, BUILTIN_APPS, withBuiltins} from './config/builtinApps';
 import {cachedApps, listApps, sameApps, saveAppsCache, seedAppIds, type AppEntry} from './lib/apps';
 import {afterFirstFrame, readCache, writeCache} from './lib/boot';
 import {listInputs, MOCK_INPUTS, type InputSource} from './lib/inputs';
-import {launchApp, launchLgHome} from './lib/launch';
+import {appExists, launchApp, launchLgHome} from './lib/launch';
 import {isWebOS} from './lib/luna';
 import {hidePointer} from './lib/pointer';
 import {DEFAULT_CONFIG, IDLE_SECONDS, hasSavedConfig, loadConfig, saveConfig, toggleId, withWallpaper, type UserConfig} from './lib/storage';
@@ -48,6 +48,7 @@ function quietTile (it: {path?: string}): {quiet?: string; quietBusy?: boolean} 
 }
 import {channelColor, channelLogo, nowNextAt, rowChannels, type Channel} from './lib/livetv';
 import {homeSetup, installTvScripts, openChannel, privacy, reboot, runningApps, uninstallApp, type HomeAction, type PrivacyAction} from './lib/root';
+import {behind, installSide, readSideApps, removeSide, updateSides, SIDE_APP_TITLE, type SideAppId, type SideApps} from './lib/sideapps';
 import {appDir, nativeWhy, powerOnPending, powerOnWhy, readTvState, scriptsReady, type TvState} from './lib/tvsetup';
 import {APP_ID} from './config/constants';
 import {bootMark, navMark} from './lib/log';
@@ -88,7 +89,9 @@ const LIVE_INFO_W = 660;
 /** how much higher the Live TV row sits when focused, so its now/next block fits on screen */
 const LIVE_BELOW = 150;
 const MISC = {lgHome: 'lg-home', settings: 'settings'} as const;
-const OPTION = {liveTv: 'live-tv-row', ambient: 'ambient', ambientOn: 'ambient-on', saverShow: 'saver-show', ambientSeconds: 'ambient-seconds', ambientBrightness: 'ambient-brightness', ambientPrint: 'ambient-print', fps: 'fps-counter', guidePreview: 'guide-preview', guideSound: 'guide-sound', homePreview: 'home-preview', restore: 'restore-backup', focus: 'focus-strength', firstRow: 'first-row', videoHours: 'video-hours', dockBlur: 'dock-blur', liquidDock: 'liquid-dock', reduceMotion: 'reduce-motion', hideNames: 'hide-names', showRecents: 'show-recents', dockHide: 'dock-hide', showAmPm: 'show-ampm', showAll: 'show-all-apps', weather: 'show-weather', homeCast: 'home-forecast', saverCast: 'saver-forecast', immichUrl: 'immich-url', immichKey: 'immich-key', immichTest: 'immich-test', city: 'weather-city', country: 'weather-country', idle: 'idle-screensaver', wpAuto: 'wp-auto', immichDays: 'immich-recent-days', wpType: 'wp-type', wpNew: 'wp-new', nightDim: 'night-dim', dockDim: 'dock-dim', captions: 'wallpaper-captions', darkMode: 'dark-mode', language: 'language', clock: 'clock-format', tvScripts: 'tv-scripts', tvHome: 'tv-home', tvPowerOn: 'tv-power-on', tvRestart: 'tv-restart', pvAgreements: 'privacy-agreements', pvLmt: 'privacy-lmt', pvLivePlus: 'privacy-liveplus', pvHosts: 'privacy-hosts', pvServices: 'privacy-services', pvUpdates: 'privacy-updates', blOn: 'brightness-on', blDayAt: 'brightness-day-at', blDay: 'brightness-day', blEveningAt: 'brightness-evening-at', blEvening: 'brightness-evening', blNightAt: 'brightness-night-at', blNight: 'brightness-night', blRamp: 'brightness-ramp', blEye: 'brightness-eye', jfUrl: 'jf-url', jfQuick: 'jf-quick', jfUser: 'jf-user', jfPass: 'jf-pass', jfSignIn: 'jf-signin', jfOut: 'jf-signout', seerrUrl: 'seerr-url', seerrKey: 'seerr-key', seerrTest: 'seerr-test', homeInputs: 'home-inputs', aiServer: 'ai-server', aiRedo: 'ai-redo', aiRow: 'ai-row', autoSeasons: 'auto-seasons', playIn: 'play-in', resumePicture: 'resume-picture'} as const;
+/** Lumen Screensaver, the native side app: when it is installed it shows in place of the screensaver built into this page */
+const SIDE_SAVER = 'com.samrenfrew.lumen.native.saver';
+const OPTION = {liveTv: 'live-tv-row', ambient: 'ambient', ambientOn: 'ambient-on', saverShow: 'saver-show', ambientSeconds: 'ambient-seconds', ambientBrightness: 'ambient-brightness', fps: 'fps-counter', guidePreview: 'guide-preview', guideSound: 'guide-sound', homePreview: 'home-preview', restore: 'restore-backup', focus: 'focus-strength', firstRow: 'first-row', videoHours: 'video-hours', dockBlur: 'dock-blur', liquidDock: 'liquid-dock', reduceMotion: 'reduce-motion', hideNames: 'hide-names', showRecents: 'show-recents', dockHide: 'dock-hide', showAmPm: 'show-ampm', showAll: 'show-all-apps', weather: 'show-weather', homeCast: 'home-forecast', saverCast: 'saver-forecast', immichUrl: 'immich-url', immichKey: 'immich-key', immichTest: 'immich-test', city: 'weather-city', country: 'weather-country', idle: 'idle-screensaver', wpAuto: 'wp-auto', immichDays: 'immich-recent-days', wpType: 'wp-type', wpNew: 'wp-new', nightDim: 'night-dim', dockDim: 'dock-dim', captions: 'wallpaper-captions', darkMode: 'dark-mode', language: 'language', clock: 'clock-format', tvScripts: 'tv-scripts', tvHome: 'tv-home', tvPowerOn: 'tv-power-on', tvRestart: 'tv-restart', pvAgreements: 'privacy-agreements', pvLmt: 'privacy-lmt', pvLivePlus: 'privacy-liveplus', pvHosts: 'privacy-hosts', pvServices: 'privacy-services', pvUpdates: 'privacy-updates', blOn: 'brightness-on', blDayAt: 'brightness-day-at', blDay: 'brightness-day', blEveningAt: 'brightness-evening-at', blEvening: 'brightness-evening', blNightAt: 'brightness-night-at', blNight: 'brightness-night', blRamp: 'brightness-ramp', blEye: 'brightness-eye', jfUrl: 'jf-url', jfQuick: 'jf-quick', jfUser: 'jf-user', jfPass: 'jf-pass', jfSignIn: 'jf-signin', jfOut: 'jf-signout', seerrUrl: 'seerr-url', seerrKey: 'seerr-key', seerrTest: 'seerr-test', homeInputs: 'home-inputs', aiServer: 'ai-server', aiRedo: 'ai-redo', aiRow: 'ai-row', autoSeasons: 'auto-seasons', playIn: 'play-in', resumePicture: 'resume-picture', sideGuide: 'side-guide', sideQuick: 'side-quick', sideSaver: 'side-saver', sideUpdate: 'side-update'} as const;
 const WP_AUTO_CHOICES = [0, 0.5, 1, 5, 15, 30, 60];   // minutes
 /** when the video wallpaper plays (Settings > Wallpaper > Video wallpaper hours): [first hour, hour it stops]; always = no limit */
 const VIDEO_HOURS: Record<string, [number, number]> = {day: [7, 19], evening: [17, 23], night: [19, 7]};
@@ -103,6 +106,7 @@ const TILES_FOR: Record<number, {size: number; height: number; gap: number}> = {
 /** the backlight the screensaver lowers the TV to, by Settings > Screensaver > Brightness */
 const AMBIENT_BACKLIGHT: Record<string, number> = {dim: 30, low: 10};
 const PREPARE_SAVER_MS = 8000;   // after the home screen shows, so the screensaver's photo loads clear of the boot and the way back from an app
+const RETURN_READ_MS = 1500;     // after Lumen comes back, the inputs and open apps are read once the redraw is over (docs/keep-alive.md)
 const RECENT_MAX = 8;
 /** what the last launch showed, drawn at once on a cold start (lib/boot.ts) */
 const INPUTS_CACHE_KEY = 'lumen-boot-inputs-v1';
@@ -194,6 +198,35 @@ function tvOptions (tv: TvState | null, busy: string): OptionItem[] {
 		description: pre + 'A software update can remove root, and with it Lumen\'s TV scripts. This is the Homebrew Channel\'s own switch, and takes effect after the TV restarts.',
 		value: !!tv && tv.updates, valueText: shown(OPTION.pvUpdates, tv && tv.updates ? 'On' : 'Off')
 	});
+	return rows;
+}
+
+/** Settings > Side apps: each row's side app (docs/plans/side-apps.md) */
+const SIDE_ROWS: {option: string; id: SideAppId; description: string}[] = [
+	{option: OPTION.sideGuide, id: 'com.samrenfrew.lumen.guide', description: 'A channel guide over Live TV: LIST opens Now and Next, GUIDE the full guide. Off removes it from the TV.'},
+	{option: OPTION.sideQuick, id: 'com.samrenfrew.lumen.quick', description: 'Sound, picture and backlight over any app, on the gear button. In Lumen the gear opens Control Center. Off removes it, and the gear is LG\'s again.'},
+	{option: OPTION.sideSaver, id: 'com.samrenfrew.lumen.native.saver', description: 'Your screensaver photos over the app you are watching, so after a key the app is where you left it. Off removes it, and the screensaver opens Lumen as before.'}
+];
+
+/** Settings > Side apps: a row per side app (on when installed), then Update while any is on. */
+function sideOptions (side: SideApps | null, busy: string): OptionItem[] {
+	const working = (id: string) => busy === id;
+	const rows: OptionItem[] = SIDE_ROWS.map(({option, id, description}) => {
+		const have = side && side.installed[id];
+		return {
+			id: option, group: 'sideapps', label: SIDE_APP_TITLE[id], description, value: !!have,
+			valueText: working(option) ? 'Working' : !side ? 'Checking' : have ? `On, ${have}` : 'Off'
+		};
+	});
+	if (side && SIDE_ROWS.some((r) => side.installed[r.id])) {
+		const n = behind(side).length;
+		rows.push({
+			id: OPTION.sideUpdate, group: 'sideapps', label: 'Update side apps',
+			description: 'Gets the newest version of each side app that is on, from Lumen\'s releases on GitHub (the ones the Homebrew Channel lists), and installs it.',
+			value: n > 0,
+			valueText: working(OPTION.sideUpdate) ? 'Working' : !side.latest ? (side.offline ? 'Could not check' : 'Checking') : n ? `Update ${n} app${n > 1 ? 's' : ''}` : 'Up to date'
+		});
+	}
 	return rows;
 }
 
@@ -484,26 +517,30 @@ export function App () {
 			}).catch(() => showToast('Could not read the inputs', 'error'));
 		};
 		const cancel = isWebOS() ? afterFirstFrame(refresh) : (refresh(), () => undefined);
-		const onVisibility = () => { if (!document.hidden) refresh(); };
+		let timer = 0;
+		const onVisibility = () => { window.clearTimeout(timer); if (!document.hidden) timer = window.setTimeout(refresh, RETURN_READ_MS); };
 		document.addEventListener('visibilitychange', onVisibility);
-		return () => { cancel(); document.removeEventListener('visibilitychange', onVisibility); };
+		return () => { cancel(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', onVisibility); };
 	}, [showToast]);
 
 	// the apps still open in the background (docs/keep-alive.md), read again 5 s after Lumen comes to the front: the TV may close some just then
 	const [running, setRunning] = useState<string[]>([]);
 	useEffect(() => {
 		if (!isWebOS()) { setRunning(['youtube.leanback.v4', 'com.beb.plxnative']); return undefined; }
+		let first = 0;
 		let again = 0;
 		const read = () => runningApps().then((ids) => ids.sort()).then((ids) => setRunning((now) => (now.join() === ids.join() ? now : ids))).catch(() => undefined);
-		const onVisibility = () => {
+		const readSoon = (wait: number) => {
+			window.clearTimeout(first);
 			window.clearTimeout(again);
 			if (document.hidden) return;
-			read();
+			first = window.setTimeout(read, wait);
 			again = window.setTimeout(read, 5000);
 		};
-		const cancel = afterFirstFrame(onVisibility);
+		const cancel = afterFirstFrame(() => readSoon(0));
+		const onVisibility = () => readSoon(RETURN_READ_MS);
 		document.addEventListener('visibilitychange', onVisibility);
-		return () => { cancel(); window.clearTimeout(again); document.removeEventListener('visibilitychange', onVisibility); };
+		return () => { cancel(); window.clearTimeout(first); window.clearTimeout(again); document.removeEventListener('visibilitychange', onVisibility); };
 	}, []);
 
 	useEffect(() => { setPicks(config.wallpaperPicks, config.wpNewOnLaunch); setWallpaper(config.wallpaper); }, [config.wallpaper]);
@@ -630,12 +667,16 @@ export function App () {
 	}, [apps, restoring]);
 	const allApps = useMemo(() => withBuiltins(apps), [apps]);
 
-	/** Lumen's screensaver straight away, without LG's showing first; LG's own when Lumen's is not chosen (unless forced, from Control Center). */
+	/** Lumen's screensaver straight away, without LG's showing first (the side app when it is installed, else the one built in); LG's own when Lumen's is not chosen (unless forced, from Control Center). */
 	const showScreensaver = (lumen = configRef.current.ambientOn) => {
 		// a film or a channel playing in Lumen stops first (Control Center's picture button can be pressed over one): it would play on, with
 		// its sound, under the screensaver
 		setPlaying(null); setLiveOn(null);
-		if (lumen) { ambientOpening.current = videoOnRef.current ? null : shownWallpaper(); saverFrom.current = ''; setScreen('ambient'); return; }
+		if (lumen) {
+			const own = () => { ambientOpening.current = videoOnRef.current ? null : shownWallpaper(); saverFrom.current = ''; setScreen('ambient'); };
+			appExists(SIDE_SAVER).then((side) => (side ? launchApp(SIDE_SAVER).catch(own) : own()));
+			return;
+		}
 		startScreensaver().catch(() => showToast("Couldn't start the screensaver (it needs the Homebrew Channel)", 'error'));
 	};
 	/** A key ended the screensaver: back to the app it came up over, else the home screen. The Home button is a plain relaunch and always goes home. */
@@ -662,7 +703,7 @@ export function App () {
 	// the screensaver's first photo is loaded while the home screen is up, so the idle timer and Control Center's Art mode both open on it at once
 	useEffect(() => {
 		if (screen !== 'home') return;
-		const timer = window.setTimeout(() => { if (!document.hidden) prepareAmbient(config.saverShow, config.ambient, config.wallpaperPicks); }, PREPARE_SAVER_MS);
+		const timer = window.setTimeout(() => { if (!document.hidden) appExists(SIDE_SAVER).then((side) => { if (!side) prepareAmbient(config.saverShow, config.ambient, config.wallpaperPicks); }); }, PREPARE_SAVER_MS);
 		return () => window.clearTimeout(timer);
 	}, [screen, config.saverShow, config.ambient, config.wallpaperPicks]);
 	useEffect(() => { setVideoFlag(videoOn); }, [videoOn]);
@@ -757,7 +798,7 @@ export function App () {
 			label: c.name,
 			live: {channel: c, number: c.number, name: c.name, logo: channelLogo(c, live.logos), at: live.now, loading: !!live.pending[c.signal], preview: homePreview, ...nowNextAt(live.listings[c.signal], live.now)}
 		})));
-	}, [config.liveTvRow, config.liveChannels, live, config.language, homePreviewKey]);
+	}, [config.liveTvRow, config.liveChannels, live.channels, live.listings, live.logos, live.now, live.pending, config.language, homePreviewKey]);
 	/** the furthest along the row a focused channel may sit with its now/next block still on the row (Row's slot) */
 	const liveSlot = useMemo(() => {
 		const t = TILES_FOR[firstRow] || TILES_FOR[6];
@@ -791,6 +832,10 @@ export function App () {
 			showToast(last.length > 160 ? last.slice(0, 157) + '...' : last, /refused|could not|cannot|not ours|no node|failed|left .* on/i.test(last) ? 'error' : 'info');
 		}, () => showToast('The TV script failed', 'error')).then(done, done);
 	}, [showToast]);
+	// Settings > Side apps: what is installed and the newest releases, read when Settings opens and after each change (lib/sideapps.ts)
+	const [side, setSide] = useState<SideApps | null>(null);
+	const readSide = useCallback(() => { readSideApps().then(setSide).catch(() => undefined); }, []);
+	useEffect(() => { if (inSettings) readSide(); }, [inSettings]);
 	const tabs: SettingsTab[] = useMemo(() => {
 		if (!inSettings) return [];
 		const list: SettingsTab[] = [
@@ -1074,12 +1119,6 @@ export function App () {
 					value: config.ambientBrightness !== 'tv',
 					...listed(OPTION.ambientBrightness)
 				}, {
-					id: OPTION.ambientPrint,
-					group: 'screensaver' as const,
-					label: 'Print look',
-					description: 'Makes the pictures look like prints on a wall rather than a glowing screen: softer blacks, paper-white whites and a gentle fall of light.',
-					value: config.ambientPrint
-				}, {
 					id: OPTION.saverCast,
 					group: 'screensaver' as const,
 					label: 'Weather widget',
@@ -1342,6 +1381,9 @@ export function App () {
 			// ----- Home and Power, Privacy (the TV scripts: tools/tv/home-setup.sh, tools/tv/privacy.sh) -----
 			...tvOptions(tv, tvBusy),
 
+			// ----- Side apps (docs/plans/side-apps.md) -----
+			...sideOptions(side, tvBusy),
+
 			// ----- System -----
 			{
 				id: OPTION.tvScripts,
@@ -1382,7 +1424,7 @@ export function App () {
 			// ----- Plugins (plugins/settings.ts): only when the build has one -----
 			...pluginOptions()
 		];
-	}, [config, choices, immich.ready, immichDraft, immichTest, media.jellyfin, media.seerr, mediaDraft, quick, mediaTest, aiServer, pluginsNow, tv, tvBusy]);
+	}, [config, choices, immich.ready, immichDraft, immichTest, media.jellyfin, media.seerr, mediaDraft, quick, mediaTest, aiServer, pluginsNow, tv, tvBusy, side]);
 
 	const wallpaper: WallpaperTab = useMemo(() => {
 		if (!inSettings) return {categories: [], entries: [], onPick: () => undefined};
@@ -1688,6 +1730,16 @@ export function App () {
 	const onOption = useCallback((optionId: string) => {
 		if (pluginOption(optionId)) return;
 		if (onTvOption(optionId, tv, runTv, showToast)) return;
+		// a side app's row installs or removes it; Update brings each one that is on up to the newest release
+		const sideRow = SIDE_ROWS.filter((r) => r.option === optionId)[0];
+		if (sideRow || optionId === OPTION.sideUpdate) {
+			if (!side) { showToast('Still checking the side apps'); return; }
+			const then = (line: string) => { readSide(); return line; };
+			const failed = (e: unknown) => { readSide(); throw e; };
+			if (!sideRow) runTv(optionId, () => updateSides(side).then(then, failed));
+			else runTv(optionId, () => (side.installed[sideRow.id] ? removeSide(sideRow.id) : installSide(side, sideRow.id)).then(then, failed));
+			return;
+		}
 		if (optionId === OPTION.restore) {
 			readBackup().then((saved) => {
 				if (!saved) { showToast('No settings backup found on the TV', 'error'); return; }
@@ -1714,9 +1766,8 @@ export function App () {
 		else if (optionId === OPTION.liquidDock) updateConfig({...config, liquidDock: !config.liquidDock});
 		else if (optionId === OPTION.dockDim) updateConfig({...config, dockDim: !config.dockDim});
 		else if (optionId === OPTION.captions) updateConfig({...config, wallpaperCaptions: !config.wallpaperCaptions});
-		else if (optionId === OPTION.ambientPrint) updateConfig({...config, ambientPrint: !config.ambientPrint});
 		else if (optionId === OPTION.wpNew) updateConfig({...config, wpNewOnLaunch: !config.wpNewOnLaunch});
-	}, [config, immich.ready, testImmich, mediaAction, tv, runTv, showToast]);
+	}, [config, immich.ready, testImmich, mediaAction, tv, runTv, showToast, side, readSide]);
 
 	/** a value picked from an option's pop-up list */
 	const onChoose = useCallback((optionId: string, index: number) => {
@@ -1785,7 +1836,7 @@ export function App () {
 		<>
 			{/* Home stays mounted under Settings so it keeps its focus position. */}
 			<Home rows={rows} tiles={TILES_FOR[firstRow] || TILES_FOR[6]} perRow={firstRow} topItems={TOP_ITEMS} inputs={shownInputs.map(inputTile)} openInputs={inputsAsks} active={screen === 'home' && !controls && !toRateNow && !watching} onActivate={onActivate} showPeriod={config.showAmPm} onEdit={onEdit} folders={folderMap} weather={weather} weatherLine={config.showWeather && !(config.homeForecast && config.homeForecastSize === 'large')} forecast={config.homeForecast ? config.homeForecastSize as 'small' | 'large' : undefined} dockHide={config.dockHide} dockDim={config.dockDim} captions={config.wallpaperCaptions} focusRow={focusRow} resumePicture={config.resumePicture} />
-			{screen === 'ambient' && <Ambient show={config.saverShow} source={config.ambient} pictures={config.wallpaperPicks} seconds={config.ambientSeconds} backlight={AMBIENT_BACKLIGHT[config.ambientBrightness]} weather={weather} weatherLine={config.showWeather && !(config.saverForecast && config.saverForecastSize === 'large')} forecast={config.saverForecast ? config.saverForecastSize as 'small' | 'large' : undefined} showPeriod={config.showAmPm} print={config.ambientPrint} opening={ambientOpening.current} onExit={leaveAmbient} />}
+			{screen === 'ambient' && <Ambient show={config.saverShow} source={config.ambient} pictures={config.wallpaperPicks} seconds={config.ambientSeconds} backlight={AMBIENT_BACKLIGHT[config.ambientBrightness]} weather={weather} weatherLine={config.showWeather && !(config.saverForecast && config.saverForecastSize === 'large')} forecast={config.saverForecast ? config.saverForecastSize as 'small' | 'large' : undefined} showPeriod={config.showAmPm} opening={ambientOpening.current} onExit={leaveAmbient} />}
 			{screen === 'guide' && <Guide key={guideOpens} channels={live.channels} groups={live.groups} category={live.category} onCategory={live.setCategory} listings={live.listings} logos={live.logos} now={live.now} schedule={live.schedule} pending={live.pending} full={config.guideFull} preview={__LUMEN_DEV__ && config.guidePreview} sound={config.guideSound} onMode={(full) => { if (configRef.current.guideFull !== full) updateConfig({...configRef.current, guideFull: full}); }} active={!controls && !watching} onOpen={watchChannel} inRow={inRow} onPin={pinChannel} browse={live.browse} onClose={() => setScreen('home')} />}
 			{playing && media.jellyfin && <Player key={playRun} server={media.jellyfin} item={playing} active={!controls} onToast={showToast}
 				onClose={() => { setPlaying(null); window.setTimeout(() => { media.refresh(); lookForRating.current(); }, 1500); }}
@@ -1808,7 +1859,7 @@ export function App () {
 				onClose={() => setControls(false)}
 				onCloseDown={() => { setControls(false); setFocusRow({id: ROW.apps, seq: Date.now()}); }}
 				onError={(text) => showToast(text, 'error')}
-				onAction={(a: CenterAction) => { setControls(false); if (a === 'art') showScreensaver(true); else onActivate('menu', {key: MISC.lgHome, label: 'LG Home'}); }}
+				onAction={(a: CenterAction) => { setControls(false); if (a === 'art') showScreensaver(true); else if (a === 'settings') launchApp('com.palm.app.settings').catch(() => showToast("Couldn't open the TV's settings", 'error')); else onActivate('menu', {key: MISC.lgHome, label: 'LG Home'}); }}
 			/>}
 			<Toast message={toast} />
 		</>

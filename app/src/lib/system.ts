@@ -22,6 +22,12 @@ export function setVideoFlag (on: boolean): void { flags.video = on; writeFlags(
 /** Settings > Screensaver > Lumen: watch.sh opens Lumen's ambient screen instead of LG's screensaver. */
 export function setAmbientFlag (on: boolean): void { flags.ambient = on; writeFlags(); }
 
+/** Lumen Screensaver in LG's screensaver's place, or LG's back. Lumen only ever takes it out now: Hyperion stops while the TV is in its own screensaver state, so watch.sh ends that state and opens the side app as an overlay (docs/plans/native-saver.md). */
+export function setSaverMount (on: boolean): void {
+	if (!isWebOS()) return;
+	root.saverMount(on).catch(() => undefined);
+}
+
 /** An older Settings > Screensaver > Off may have left its flag on the TV; nothing in Settings could undo it now. Every flags write
  *  removes it (root.setHomehookFlags). */
 export function clearSaverOffFlag (): void { writeFlags(); }
